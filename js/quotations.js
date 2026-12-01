@@ -313,7 +313,8 @@ function textsOfQuotation(rows, qstart, qend) {
 }
 
 /* Count the quotations per verse and year (for the graphs of suras and verses).
-   A quotation of several verses is counted in each of its verses. The rows are the quotations at their first
+   A quotation of several verses is counted in each of its verses (but only once in a verse, also if it occurs
+   several times in that verse: for example "fi sabil Allah" twice in 4:74). The rows are the quotations at their first
    location in the Qurʾān; a quotation that occurs in several places in the Qurʾān (for example the basmala) is
    counted in each place if allLocations is true (the other places are in the dictionary of the repeated ngrams).
    rows: [{start_token, end_token, year, count}, ...] (the rows of @ngrams_count: token indexes in the Qurʾān)
@@ -330,9 +331,10 @@ function countByVerse(rows, qTokensD, qTokenIndexD, repeatedNgramsD, verseOfToke
     };
     // implicit: the words that an ellipsis only indicates, [[first, last], ...] (token indexes in the Qurʾān):
     // if ignoreImplicit is true, they are not counted
-    const add = (year, first, last, count, implicit) => {
+    // verses: the verses in which the citation is counted (a Set: a citation is counted once in each verse,
+    // also if the quotation occurs more than once in the verse)
+    const add = (verses, first, last, implicit) => {
         const pieces = ignoreImplicit && implicit ? citedPieces(first, last, implicit) : [[first, last]];
-        const verses = new Set();    // (a quotation is counted once in each verse)
         for (const [from, to] of pieces) {
             if (!search) {
                 for (let v = verseOfToken[from]; v <= verseOfToken[to]; v++) verses.add(v);
@@ -343,12 +345,12 @@ function countByVerse(rows, qTokensD, qTokenIndexD, repeatedNgramsD, verseOfToke
                 for (let v = verseOfToken[o.first]; v <= verseOfToken[o.last]; v++) verses.add(v);
             }
         }
-        verses.forEach(v => addVerse(year, v, count));
     };
     for (const d of rows) {
         if (!(d.end_token in qTokensD) || !(d.start_token in qTokensD)) continue;
         const implicit = ignoreImplicit ? parseImplicit(d.implicit) : null;
-        add(d.year, d.start_token, d.end_token, d.count, implicit);
+        const verses = new Set();
+        add(verses, d.start_token, d.end_token, implicit);
         if (allLocations) {
             const others = repeatedNgramsD[quotationKey(qTokensD, d.start_token, d.end_token)];
             if (others) {
@@ -358,11 +360,12 @@ function countByVerse(rows, qTokensD, qTokenIndexD, repeatedNgramsD, verseOfToke
                     if (end !== undefined && end - n + 1 >= 0) {
                         // (the implicit words move with the quotation)
                         const shift = end - d.end_token;
-                        add(d.year, end - n + 1, end, d.count, implicit && implicit.map(([a, b]) => [a + shift, b + shift]));
+                        add(verses, end - n + 1, end, implicit && implicit.map(([a, b]) => [a + shift, b + shift]));
                     }
                 }
             }
         }
+        verses.forEach(v => addVerse(d.year, v, d.count));
     }
     return counts;
 }

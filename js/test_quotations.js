@@ -492,6 +492,20 @@ test("counting the quotations per verse (a small example)", () => {
     assert.deepStrictEqual(Array.from(all), [[100 * 10000, 4], [100 * 10000 + 1, 4], [200 * 10000, 1], [200 * 10000 + 1, 1]]);
 });
 
+test("counting the quotations per verse: a quotation that occurs twice in a verse is counted once in it", () => {
+    // verses a (tokens 0-3) and b (tokens 4-7); the quotation of 2 words (tokens 0-1) also occurs at tokens 2-3 (in the same
+    // verse) and at tokens 6-7 (in verse b)
+    const toks = {}, index = {};
+    for (let i = 0; i < 8; i++) { const v = "ab"[Math.floor(i / 4)]; toks[i] = [`w${i}`, `${v}.${i % 4 + 1}`]; index[`${v}.${i % 4 + 1}`] = i; }
+    const verseOfToken = [0, 0, 0, 0, 1, 1, 1, 1];
+    const rows = [{start_token: 0, end_token: 1, year: 100, count: 3}];
+    const repeated = {"a.2.2": ["a.4", "b.4"]};
+    assert.deepStrictEqual(Array.from(countByVerse(rows, toks, index, repeated, verseOfToken, true)),
+                           [[100 * 10000, 3], [100 * 10000 + 1, 3]]);      // (3 citations in verse a, not 6)
+    assert.deepStrictEqual(Array.from(countByVerse(rows, toks, index, repeated, verseOfToken, false)),
+                           [[100 * 10000, 3]]);
+});
+
 test("counting the quotations per verse: the words that an ellipsis only indicates can be left out", () => {
     // verses a, b, c of 3 words each (tokens 0-2, 3-5, 6-8)
     const toks = {}, index = {};
