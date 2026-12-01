@@ -1239,6 +1239,80 @@ function quotationTextHtml(start, end) {
     return words.join(" ");
 }
 
+/* The verses of a quotation as html, for the panel below a quotation of the quotation-level table:
+   each verse on a line (with its number); the verse(s) of the quotation are in black, with the words of the quotation highlighted;
+   the verses that have been added before or after them are grey (the words of the search term are bold and italic).
+   ranges: [{start, end}, ...]: the places of the quotation (token indexes of the first and the last word in the Qurʾān)
+   firstVerse, lastVerse: the indexes (in ayaKeys) of the first and the last verse to show
+   mainFirst, mainLast: the indexes of the first and the last verse of the quotation (the verses that are not grey) */
+function quotationInVersesHtml(ranges, firstVerse, lastVerse, mainFirst, mainLast) {
+    let html = "";
+    for (let v = firstVerse; v <= lastVerse; v++) {
+        const [first, last] = quranRanges.verses[ayaKeys[v]];
+        const hits = searchHits(first, last);
+        const grey = v < mainFirst || v > mainLast;   // (an added verse)
+        const words = [];
+        for (let i = first; i <= last; i++) {
+            const word = markedWord(qTokensD[i][0], hits && hits.has(i), false);
+            words.push(ranges.some(r => i >= r.start && i <= r.end) ? `<span class="in-quotation">${word}</span>` : word);
+        }
+        html += `<span class="verse-line"${grey ? ' style="color: #999"' : ""}><span class="verse-label" dir="ltr">${ayaKeys[v]}</span> ${words.join(" ")}</span>`;
+    }
+    return html;
+}
+
+/* The panel below a quotation of the quotation-level table: the quotation in the verse (or verses) in which it occurs,
+   with buttons to add the previous or the next verse. A quotation that occurs in several verses is shown in each of them
+   (the first MAX_CONTEXTS at first: a button shows the others).
+   cell: a d3 selection of the cell of the panel; q: the quotation (key: see mergeQuotations); close: a function that closes the panel */
+const MAX_CONTEXTS = 5;
+function showQuotationContext(cell, q, close) {
+    // the places of the quotation, grouped by verse (the same verse can have the quotation twice):
+    const groups = new Map();
+    for (const a of appearancesOf(q.key, repeatedNgramsD, qTokenIndexD)) {
+        const label = verseLabel(a);
+        if (!groups.has(label)) {
+            groups.set(label, {first: verseOfToken[a.start], last: verseOfToken[a.end], ranges: []});
+        }
+        groups.get(label).ranges.push({start: a.start, end: a.end});
+    }
+    const all = Array.from(groups.values());
+    let shown = Math.min(MAX_CONTEXTS, all.length);
+    const panel = cell.append("div").attr("class", "context-panel");
+    const header = panel.append("div").attr("class", "context-header").attr("dir", "ltr");
+    header.append("span").text(all.length === 1 ? "The quotation in its verse:" : `The quotation in the ${all.length} verses in which it occurs:`);
+    header.append("button").attr("type", "button").text("close").on("click", event => { event.stopPropagation(); close(); });
+    const list = panel.append("div");
+    const more = panel.append("div").attr("class", "verse-controls").attr("dir", "ltr");
+    const drawAll = () => {
+        list.html("");
+        all.slice(0, shown).forEach(group => drawGroup(list.append("div").attr("class", "context-group"), group));
+        more.html("");
+        if (shown < all.length) {
+            more.append("button").attr("type", "button").text(`show ${Math.min(MAX_CONTEXTS, all.length - shown)} more (${all.length - shown} not shown)`)
+                .on("click", event => { event.stopPropagation(); shown = Math.min(all.length, shown + MAX_CONTEXTS); drawAll(); });
+        }
+    };
+    // one verse (or the verses of a quotation of several verses), with the buttons to add the previous or the next verse:
+    const drawGroup = (box, group) => {
+        let before = 0;
+        let after = 0;
+        const text = box.append("div").attr("class", "quotation-text").attr("dir", "rtl");
+        const controls = box.append("div").attr("class", "verse-controls").attr("dir", "ltr");
+        const draw = () => {
+            text.html(quotationInVersesHtml(group.ranges, group.first - before, group.last + after, group.first, group.last));
+            controls.html("");
+            const button = (label, title, onClick) => controls.append("button").attr("type", "button").attr("title", title).html(label)
+                .on("click", event => { event.stopPropagation(); onClick(); draw(); });
+            // (the verses are above each other: the previous verse is added above the text, the next verse below it)
+            button("&uarr; previous verse", "Add the previous verse above", () => { before += 1; }).property("disabled", group.first - before <= 0);
+            button("&darr; next verse", "Add the next verse below", () => { after += 1; }).property("disabled", group.last + after >= ayaKeys.length - 1);
+        };
+        draw();
+    };
+    drawAll();
+}
+
 /* The text of a verse as html, with the words of the search term in bold and italic */
 function verseTextHtml(suraAya) {
     const [first, last] = quranRanges.verses[suraAya];
@@ -1429,7 +1503,7 @@ function showQuotationLevelTable(merged) {
             const q = top[i];
             const ngram = parseQuotationKey(q.key, qTokenIndexD);
             const row = table.append("tr").attr("class", "quotationRow").attr("data-i", i).style("cursor", "pointer");
-            row.append("td").attr("data-label", "verse").html(getAllSuras(q.key));
+            row.append("td").attr("class", "verseCell").attr("data-label", "verse").html(getAllSuras(q.key));
             row.append("td").attr("class", "arabic").html(quotationTextHtml(ngram.start, ngram.end));
             row.append("td").attr("class", "nCitations").attr("data-label", "citations").text(q.count);
             row.append("td").attr("class", "nTexts").attr("data-label", "texts").text("...");
@@ -1439,20 +1513,42 @@ function showQuotationLevelTable(merged) {
         update();
     };
 
+    // the row that follows a quotation and has a class (the panel with the verses and the panel with the texts: see below)
+    const rowAfter = (row, className) => {
+        for (let next = row.nextElementSibling; next && !next.classList.contains("quotationRow"); next = next.nextElementSibling) {
+            if (next.classList.contains(className)) {
+                return next;
+            }
+        }
+        return null;
+    };
+
     table.on("click", event => {
         const row = event.target.closest("tr.quotationRow");
+        // a click on the verse number or on "(and x other verses)" opens or closes the panel with the quotation in its verse(s):
+        if (row && event.target.closest(".verseCell .ttanchor, .verseCell .more")) {
+            const open = rowAfter(row, "contextRow");
+            if (open) {
+                open.remove();
+                return;
+            }
+            const panelRow = d3.select(row.parentNode.insertBefore(document.createElement("tr"), row.nextSibling)).attr("class", "contextRow");
+            showQuotationContext(panelRow.append("td").attr("colspan", 4), top[+row.dataset.i], () => panelRow.remove());
+            return;
+        }
         if (!row) {
             return;   // (a click in the texts below a quotation: see showTextsOfQuotation)
         }
         // the texts are shown in a row right below the quotation; a second click on the quotation closes it:
-        const wasOpen = row.nextElementSibling && row.nextElementSibling.classList.contains("textsRow");
+        const wasOpen = !!rowAfter(row, "textsRow");
         table.selectAll("tr.textsRow").remove();
         table.selectAll("tr.quotationRow").style("background-color", null);
         if (wasOpen) {
             return;
         }
         d3.select(row).style("background-color", "#e5e5e5");
-        const cell = d3.select(row.parentNode.insertBefore(document.createElement("tr"), row.nextSibling))
+        const after = rowAfter(row, "contextRow") || row;   // (the texts are below the panel with the verses, if it is open)
+        const cell = d3.select(row.parentNode.insertBefore(document.createElement("tr"), after.nextSibling))
             .attr("class", "textsRow")
             .append("td").attr("colspan", 4).attr("dir", "ltr");
         cell.html("<p>Loading...</p>");
