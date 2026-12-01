@@ -1913,6 +1913,16 @@ function wordTitle(count, nQuotations) {
            `(${plural(nQuotations, "different quotation", "different quotations")}). Click it to see the quotations.`;
 }
 
+/* The text colour (black or white) with the most contrast on a background colour (a css colour):
+   the colour with the highest WCAG contrast ratio (see https://www.w3.org/TR/WCAG21/#dfn-contrast-ratio) */
+function textColorFor(background) {
+    const {r, g, b} = d3.rgb(background);
+    const linear = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    const luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    // (contrast with white: 1.05 / (luminance + 0.05); with black: (luminance + 0.05) / 0.05)
+    return 1.05 / (luminance + 0.05) > (luminance + 0.05) / 0.05 ? "white" : "black";
+}
+
 function formatAyaHeatMap(suraAya, rows) {
     const ayaTokens = ayaTextD[suraAya].split(" ");
     const hits = searchHits(...quranRanges.verses[suraAya]);   // (the words of the search term: bold and italic)
@@ -1935,7 +1945,8 @@ function formatAyaHeatMap(suraAya, rows) {
             current += `<span title="this word is not part of any citation of this verse" style="direction: ltr">${word} </span>`;   // (not clickable)
             return;
         }
-        current += `<span data-word="${i + 1}" title="${wordTitle(counts[i], quotationsAtWord(rows, i + 1, NGRAM_LENGTH_OFFSET).length)}" style="direction: ltr; cursor: pointer; background-color: ${colorScale(counts[i])}">${word} </span>`;
+        const background = colorScale(counts[i]);
+        current += `<span data-word="${i + 1}" title="${wordTitle(counts[i], quotationsAtWord(rows, i + 1, NGRAM_LENGTH_OFFSET).length)}" style="direction: ltr; cursor: pointer; background-color: ${background}; color: ${textColorFor(background)}">${word} </span>`;
     });
     current += "</p>";
     let html = verseBlockHtml(suraAya, current);
