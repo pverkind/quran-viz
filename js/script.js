@@ -334,11 +334,22 @@ function updateData() {
 function loadFrequentList() {
     return Promise.all([loadNgrams(), repeatedNgramsReady]).then(([rows]) => {
         if (!frequentList) {
-            frequentList = mergeQuotations(rows, qTokensD, repeatedLookupD).slice(0, N_FREQUENT);
+            frequentAll = mergeQuotations(rows, qTokensD, repeatedLookupD);   // (sorted by frequency)
+            frequentList = frequentAll.slice(0, N_FREQUENT);
             frequentChoice = new Set(frequentList.map(q => q.key));   // (all of them are excluded to begin with)
         }
         return frequentList;
     });
+}
+
+/* The user has chosen another number of frequent quotations for the list.
+   The quotations that were in the list keep their checkbox; the quotations that are added are checked (excluded) */
+function setFrequentCount(n) {
+    n = Math.max(1, Math.min(Math.round(n) || N_FREQUENT, MAX_FREQUENT, frequentAll.length));
+    const before = new Set(frequentList.map(q => q.key));
+    frequentList = frequentAll.slice(0, n);
+    frequentChoice = new Set(frequentList.filter(q => !before.has(q.key) || frequentChoice.has(q.key)).map(q => q.key));
+    drawFrequentPanel();
 }
 
 /* The user has changed the frequent quotations that are excluded: draw everything again */
@@ -354,8 +365,16 @@ function frequentChanged() {
 function drawFrequentPanel() {
     const panel = d3.select("#frequentPanel");
     panel.html("");
-    panel.append("p").attr("class", "frequent-intro")
-        .text(`The ${frequentList.length} most frequently cited quotations. A checked quotation is excluded from the graphs and tables (click on "apply" after you have changed the choice):`);
+    const intro = panel.append("p").attr("class", "frequent-intro");
+    intro.append("span").text("The ");
+    intro.append("input").attr("type", "number").attr("id", "frequentCountInput").attr("min", 1)
+        .attr("max", Math.min(MAX_FREQUENT, frequentAll.length)).attr("value", frequentList.length).style("width", "5em")
+        .attr("title", "The number of frequent quotations in the list (the most frequently cited ones)")
+        .on("change", function() { setFrequentCount(+this.value); })
+        // (a number field that has the focus changes its value when the mouse wheel is used above it, for example when
+        // the user scrolls the page after typing a number: the number would change by one without the user noticing)
+        .on("wheel", function() { this.blur(); });
+    intro.append("span").text(` most frequently cited quotations. A checked quotation is excluded from the graphs and tables (click on "apply" after you have changed the choice):`);
     const buttons = panel.append("p");
     // (the graphs are only drawn again after a click on the button "apply": that takes a while)
     const applyBtn = buttons.append("button").attr("type", "button").attr("id", "applyFrequentBtn").property("disabled", true)
@@ -366,7 +385,7 @@ function drawFrequentPanel() {
     // the choice has not been applied if it is not the same as the quotations that are excluded now:
     const markPending = () => {
         const pending = frequentChoice.size !== excluded.size || Array.from(frequentChoice).some(key => !excluded.has(key));
-        applyBtn.property("disabled", !pending).text(pending ? "apply (the choice has changed)" : "apply");
+        applyBtn.property("disabled", !pending);   // (greyed out if there is nothing to apply)
     };
     const setAll = value => {
         frequentChoice = value ? new Set(frequentList.map(q => q.key)) : new Set();
@@ -391,6 +410,7 @@ function drawFrequentPanel() {
         row.append("td").attr("class", "arabic").attr("title", text).text(text.length > 90 ? text.slice(0, 90) + "..." : text);
         row.append("td").attr("dir", "ltr").text(q.count);
     });
+    markPending();   // (the choice can differ from the excluded quotations after the number has changed)
 }
 
 /* The user has chosen to include or exclude the frequent quotations */
@@ -404,9 +424,9 @@ function frequentModeChanged() {
     }
     d3.select("#frequentStatus").text("Loading...");
     loadFrequentList().then(() => {
+        frequentChanged();   // (before the list is drawn: the button "apply" compares the choice with the excluded quotations)
         drawFrequentPanel();
         panel.style("display", null);
-        frequentChanged();
     }).catch(error => { console.error(error); d3.select("#frequentStatus").text("The list could not be loaded."); });
 }
 
@@ -1229,7 +1249,9 @@ var frequentList = null;          // the most frequent quotations: [{key, count}
 var frequentChoice = new Set();   // the keys of the frequent quotations that the user has checked (to exclude)
 var excluded = new Set();         // the keys of the quotations that are excluded now (frequentChoice, if "exclude" is checked)
 var excludedVersion = 0;          // changes when the excluded quotations change (for the cache of the data)
-const N_FREQUENT = 100;           // the number of frequent quotations in the list
+const N_FREQUENT = 100;           // the number of frequent quotations in the list (the user can change it)
+const MAX_FREQUENT = 2000;        // the largest number of frequent quotations in the list
+var frequentAll = [];             // all quotations, sorted by frequency (frequentList is the start of it)
 var normTokens = [];              // token index in the Qurʾān: the normalised word (for the search)
 var search = null;                // the search (see applySearch and buildSearch): null if there is no search term
 var ayaWords = new Object();      // sura.aya: number of words of the verse

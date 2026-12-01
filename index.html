@@ -82,6 +82,7 @@
         .frequent-panel { margin-top: 14px; border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; background: #fafbfc; }
         .frequent-panel p { margin: 4px 0; font-size: 14px; }
         .frequent-panel button { margin-right: 8px; padding: 3px 12px; border: 1px solid var(--accent); border-radius: 4px; background: white; color: var(--accent); cursor: pointer; }
+        .frequent-panel button:disabled { opacity: 0.4; cursor: not-allowed; }
         .frequent-list { max-height: 260px; overflow-y: auto; font-size: 18px; }
         .frequent-list td { padding: 3px 10px; }
         .frequent-list input { transform: scale(1.2); }
@@ -112,7 +113,9 @@
         #genreToggle button { margin-right: 6px; padding: 2px 10px; border: 1px solid var(--accent); border-radius: 4px; background: white; color: var(--accent); cursor: pointer; font-size: 13px; }
         #genreToggle button:hover { background: var(--accent-light); }
         #genreToggle button.genre-none { margin-right: 12px; }
-        #genreToggle label { padding: 4px 16px; }   /* (lower than the other toolbars: it is one of the rows of filters) */
+        #genreToggle label { padding: 4px 16px; }
+        #frequentStatus { white-space: nowrap; margin-left: 8px; }   /* ("50 excluded") */
+        #frequentToggle:has(#excludeFrequentBtn:checked) { grid-column: span 2; }   /* (more room for the status if quotations are excluded) */   /* (lower than the other toolbars: it is one of the rows of filters) */
         .filter-grid + .filter-grid { margin-top: 10px; }   /* (the same distance as between the rows of a grid) */
         .settings { display: flex; flex-wrap: wrap; gap: 14px 28px; margin-top: 14px; }
         .filter { display: flex; align-items: center; gap: 6px; }
@@ -270,10 +273,20 @@
         <div class="radio-toolbar" id="genreToggle" style="display: none" title="Only the citations in texts of the selected genres (all genres are selected at the start; click a genre to unselect it; a text can have more than one genre). Experimental genre classification by Maxim Romanov. NA: no genre defined">
             <span class="toolbar-label">Genre (any of):</span>
         </div>
+        <div class="radio-toolbar" id="frequentToggle" title="Exclude the most frequently cited quotations (for example the basmala) from the graphs and tables: a list of them is shown, in which you can choose which ones to exclude">
+            <span class="toolbar-label">Frequent quotations:</span>
+            <input type="radio" id="includeFrequentBtn" name="frequent" value="include" checked>
+            <label for="includeFrequentBtn">include</label>
+
+            <input type="radio" id="excludeFrequentBtn" name="frequent" value="exclude">
+            <label for="excludeFrequentBtn">exclude</label>
+            <span id="frequentStatus" class="toolbar-label"></span>
+        </div>
         <div class="filter">
             <input id="resetFiltersBtn" type="button" value="Reset filters">
         </div>
     </div>
+    <div id="frequentPanel" class="frequent-panel" style="display: none"></div>
     <div class="settings">
 
         <div class="radio-toolbar" id="numbersToggle" title="Absolute: the number of citations. Relative: the number of citations divided by the number of words in the sura or verse">
@@ -295,16 +308,6 @@
             <span id="locationsStatus" class="toolbar-label"></span>
         </div>
 
-        <div class="radio-toolbar" id="frequentToggle" title="Exclude the most frequently cited quotations (for example the basmala) from the graphs and tables: a list of them is shown, in which you can choose which ones to exclude">
-            <span class="toolbar-label">Frequent quotations:</span>
-            <input type="radio" id="includeFrequentBtn" name="frequent" value="include" checked>
-            <label for="includeFrequentBtn">include</label>
-
-            <input type="radio" id="excludeFrequentBtn" name="frequent" value="exclude">
-            <label for="excludeFrequentBtn">exclude</label>
-            <span id="frequentStatus" class="toolbar-label"></span>
-        </div>
-
         <div class="radio-toolbar" id="ellipsisToggle" title="In an elliptical quotation (for example 'from ... to ...' or '... etc.'), the text only indicates the words in between or after: they are not cited. Ignore: count only the words that are cited.">
             <span class="toolbar-label">Ellipses:</span>
             <input type="radio" id="includeEllipsisBtn" name="ellipsis" value="include" checked>
@@ -323,7 +326,6 @@
             <label for="compareGenre" title="A row for each genre (a text of two genres is in both rows). Century and genre cannot be combined">genre</label>
         </div>
     </div>
-    <div id="frequentPanel" class="frequent-panel" style="display: none"></div>
 </details>
 
 <div id="ayaTextDiv" class="card" dir="rtl"></div>
