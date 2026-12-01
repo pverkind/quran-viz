@@ -34,7 +34,11 @@ const allStatsFp = `${dataFolder}/@quran_data_stats_all_${release}.tsv`;
 // buttons:
 const resetBtn = document.getElementById("resetFiltersBtn");
 d3.select("#intro").text(`Explore verbatim citations of the Quran in the OpenITI corpus (release ${release.replaceAll("_", ".")}).`);
-resetBtn.addEventListener("click", resetFilters);
+resetBtn.addEventListener("click", event => {
+    event.preventDefault();      // (the button is in the heading of the card: a click there would otherwise open or close the card)
+    event.stopPropagation();
+    resetFilters();
+});
 d3.selectAll('input[name="plotType"]').on("change", () => updateVisuals());
 // compare by century or by genre (one of them): by genre needs other counts (see computeQdata)
 d3.selectAll("#compareCentury, #compareGenre").on("change", function() {
@@ -1865,19 +1869,13 @@ function describeActiveSettings() {
     return parts.join(", ");
 }
 
-/* Show the active filters next to the heading of the card with the filters (it is only visible if the card is collapsed) */
+/* Show the active filters next to the heading of the card with the filters (it is only visible if the card is collapsed);
+   the button "Reset filters" in the heading can only be used if there are active filters */
 function showActiveFilters() {
     const text = describeActiveSettings();
     d3.select("#activeFiltersText").text(text ? `(active: ${text})` : "");
-    d3.select("#resetActiveBtn").style("display", text ? null : "none");
+    d3.select("#resetFiltersBtn").property("disabled", !text);
 }
-
-// the button next to the active filters (in the heading of the collapsed card) resets them, without expanding the card:
-d3.select("#resetActiveBtn").on("click", event => {
-    event.preventDefault();      // (a click in the heading would otherwise open or close the card)
-    event.stopPropagation();
-    resetFilters();
-});
 
 // the number of words that are shown before and after a citation:
 const CONTEXT_WORDS = 40;
