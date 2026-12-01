@@ -1165,9 +1165,124 @@ function renderQuotationTable(quotations, caption, verseHtml, textHtml){
 function buildTable(data){
     console.log("Filtering data for the quotation-level table")
     const merged = mergeFilteredNgrams(data);
-    renderQuotationTable(merged,
-        "Displaying the 300 most frequently cited quotations (out of ${n} that agree with the filters; the same quotation in different verses is counted as one):",
-        q => getAllSuras(q.key));
+    showQuotationLevelTable(merged);
+}
+
+/* The rows of the citations of a quotation (at its first location in the Qurʾān): the rows of the verse file of its first
+   verse (with the whole quotations, see loadResolvedAyaData) that agree with the filters and have this quotation.
+   q: {key, ...} (see mergeQuotations)
+   Returns a promise of {suraAya, rows (all the rows of the verse that agree with the filters), qstart, qend, citations (the rows of this quotation)} */
+function loadQuotationRows(q) {
+    const {start, end} = parseQuotationKey(q.key, qTokenIndexD);
+    const suraAya = ayaKeys[verseOfToken[start]];
+    const [sura, aya] = suraAya.split(".");
+    return loadResolvedAyaData(sura, aya).then(rows => {
+        const filtered = filterVerseRows(rows, suraAya);
+        return {suraAya, rows: filtered, qstart: start, qend: end,
+                citations: filtered.filter(d => d.qstart === start && d.qend === end)};
+    });
+}
+
+/* The number of quotations that the table of the quotation-level view shows at first, and that are added by the button
+   "show more" (the user can change it) */
+var tableStep = 20;
+const MAX_TABLE_QUOTATIONS = 1000;   // the table never has more quotations than this
+
+/* The table of the quotation-level view: the most frequently cited quotations, with the number of citations and
+   the number of texts (these are counted when the row comes into view: they need the file of the verse of the quotation).
+   The table shows `tableStep` quotations; the button "show more" adds the next ones.
+   A click on a quotation shows the texts in which it is cited (and from there the citations in their context),
+   like the table of the quotations of a verse (see showQuotationTable).
+   merged: [{key, count}, ...] sorted by the number of citations (see mergeFilteredNgrams) */
+function showQuotationLevelTable(merged) {
+    const selection = ++selectionCounter;
+    const top = merged.slice(0, MAX_TABLE_QUOTATIONS);
+    d3.select("#table").html('<div id="quotationLevel" dir="ltr"><p class="tableCaption"></p>' +
+        '<table dir="rtl"><tr><th>Verse</th><th>Quoted Quran text</th><th>citations</th><th>texts</th></tr></table>' +
+        '<p class="tableMore"></p></div>');
+    const table = d3.select("#quotationLevel table");
+    let shown = 0;
+
+    // the number of citations and texts of a quotation, when its row comes into view:
+    const observer = new IntersectionObserver(entries => {
+        entries.filter(e => e.isIntersecting).forEach(e => {
+            observer.unobserve(e.target);
+            const row = d3.select(e.target);
+            loadQuotationRows(top[+e.target.dataset.i]).then(info => {
+                if (selection !== selectionCounter) {
+                    return;   // (another table has been drawn in the meantime)
+                }
+                row.select(".nCitations").text(info.citations.length);
+                row.select(".nTexts").text(new Set(info.citations.map(d => d.text_id)).size);
+            }).catch(error => {
+                console.error(error);
+                row.select(".nTexts").text("?");
+            });
+        });
+    }, {rootMargin: "300px"});
+
+    // the caption and the buttons to show more quotations:
+    const update = () => {
+        d3.select("#quotationLevel .tableCaption").text(
+            `Displaying the ${shown} most frequently cited quotations (out of ${merged.length} that agree with the filters; ` +
+            `the same quotation in different verses is counted as one; click on a quotation to see the texts in which it is cited):`);
+        const more = d3.select("#quotationLevel .tableMore");
+        more.html("");
+        if (shown < top.length) {
+            more.append("button").attr("type", "button").attr("id", "showMoreBtn").text("show the next")
+                .on("click", () => addRows(tableStep));
+            more.append("input").attr("type", "number").attr("id", "tableStepInput").attr("min", 1).attr("max", 500)
+                .attr("value", tableStep).style("width", "4.5em").style("margin", "0 6px")
+                .attr("title", "The number of quotations to show")
+                .on("change", function() { tableStep = Math.max(1, Math.min(500, Math.round(+this.value) || 20)); this.value = tableStep; })
+                // (a number field with the focus changes its value when the mouse wheel is used above it: see drawFrequentPanel)
+                .on("wheel", function() { this.blur(); });
+            more.append("span").text("quotations");
+        }
+    };
+
+    // add the next `n` quotations to the table:
+    const addRows = n => {
+        const to = Math.min(shown + n, top.length);
+        for (let i = shown; i < to; i++) {
+            const q = top[i];
+            const ngram = parseQuotationKey(q.key, qTokenIndexD);
+            const row = table.append("tr").attr("class", "quotationRow").attr("data-i", i).style("cursor", "pointer");
+            row.append("td").html(getAllSuras(q.key));
+            row.append("td").attr("class", "arabic").html(quotationTextHtml(ngram.start, ngram.end));
+            row.append("td").attr("class", "nCitations").text(q.count);
+            row.append("td").attr("class", "nTexts").text("...");
+            observer.observe(row.node());
+        }
+        shown = to;
+        update();
+    };
+
+    table.on("click", event => {
+        const row = event.target.closest("tr.quotationRow");
+        if (!row) {
+            return;   // (a click in the texts below a quotation: see showTextsOfQuotation)
+        }
+        // the texts are shown in a row right below the quotation; a second click on the quotation closes it:
+        const wasOpen = row.nextElementSibling && row.nextElementSibling.classList.contains("textsRow");
+        table.selectAll("tr.textsRow").remove();
+        table.selectAll("tr.quotationRow").style("background-color", null);
+        if (wasOpen) {
+            return;
+        }
+        d3.select(row).style("background-color", "#e5e5e5");
+        const cell = d3.select(row.parentNode.insertBefore(document.createElement("tr"), row.nextSibling))
+            .attr("class", "textsRow")
+            .append("td").attr("colspan", 4).attr("dir", "ltr");
+        cell.html("<p>Loading...</p>");
+        loadQuotationRows(top[+row.dataset.i]).then(info => {
+            showTextsOfQuotation(info.suraAya, info.rows, {qstart: info.qstart, qend: info.qend, count: info.citations.length}, cell);
+        }).catch(error => {
+            console.error(error);
+            cell.html("<p>The texts of this quotation could not be loaded.</p>");
+        });
+    });
+    addRows(tableStep);
 }
 
 /* Show the table of the quotations that occur in a sura or a verse (after a click in the sura-level or verse-level graph)
