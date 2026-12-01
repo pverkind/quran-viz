@@ -118,7 +118,7 @@
         #genreToggle { grid-column: 1 / -1; flex-wrap: wrap; align-items: center; row-gap: 4px; }   /* (a whole row: it has 11 buttons) */
         #genreToggle button { margin-right: 6px; padding: 2px 10px; border: 1px solid var(--accent); border-radius: 4px; background: white; color: var(--accent); cursor: pointer; font-size: 13px; }
         #genreToggle button:hover { background: var(--accent-light); }
-        #genreToggle button.genre-none { margin-right: 12px; }
+        #genreToggle button.genre-all { margin-left: 12px; }
         #genreToggle label { padding: 4px 16px; }
         #frequentStatus { white-space: nowrap; margin-left: 8px; }   /* ("50 excluded") */
         #frequentToggle:has(#excludeFrequentBtn:checked) { grid-column: span 2; }   /* (more room for the status if quotations are excluded) */   /* (lower than the other toolbars: it is one of the rows of filters) */
@@ -281,7 +281,7 @@
     </div>
     <div class="filter-grid">
         <div class="radio-toolbar" id="genreToggle" style="display: none" title="Only the citations in texts of the selected genres (all genres are selected at the start; click a genre to unselect it; a text can have more than one genre). Experimental genre classification by Maxim Romanov. NA: no genre defined">
-            <span class="toolbar-label">Genre (any of):</span>
+            <span class="toolbar-label">Genre:</span>
         </div>
         <div class="radio-toolbar" id="frequentToggle" title="Exclude the most frequently cited quotations (for example the basmala) from the graphs and tables: a list of them is shown, in which you can choose which ones to exclude">
             <span class="toolbar-label">Frequent quotations:</span>

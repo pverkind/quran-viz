@@ -201,10 +201,6 @@ function setAllGenres(selectAll) {
 /* Build the genre buttons from resources/@genres.json (the toolbar stays hidden if the file is not there) */
 d3.json("resources/@genres.json").then(genres => {
     const toolbar = d3.select("#genreToggle");
-    toolbar.append("button").attr("type", "button").attr("class", "genre-all").text("all").attr("title", "Select all genres")
-        .on("click", () => { setAllGenres(true); updateData(); });
-    toolbar.append("button").attr("type", "button").attr("class", "genre-none").text("none").attr("title", "Unselect all genres")
-        .on("click", () => { setAllGenres(false); updateData(); });
     const letters = Object.keys(genres).sort((a, b) => (a.charCodeAt(0) > 127) - (b.charCodeAt(0) > 127) || (a < b ? -1 : 1));
     for (const letter of [...letters, "NA"]) {
         const label = letter === "NA" ? "genre not known" : genres[letter].label;
@@ -216,6 +212,11 @@ d3.json("resources/@genres.json").then(genres => {
             });
         toolbar.append("label").attr("for", id).attr("title", label).text(letter);
     }
+    // the buttons to select or deselect all genres (after the genres):
+    toolbar.append("button").attr("type", "button").attr("class", "genre-all").text("select all").attr("title", "Select all genres")
+        .on("click", () => { setAllGenres(true); updateData(); });
+    toolbar.append("button").attr("type", "button").attr("class", "genre-none").text("deselect all").attr("title", "Deselect all genres: useful if you want to select only a few genres (deselect all, then click on the genres that you want)")
+        .on("click", () => { setAllGenres(false); updateData(); });
     toolbar.style("display", null);
     genreOrder = [...letters, "NA"];
     genreChoice = new Set(genreOrder);   // (all genres are selected at the start)
@@ -562,7 +563,10 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
     const dataXVar = xVar;
     addLocationControls(container, container === "#scatter2" ? "aya" : (xVar === "sura" ? "sura" : "verses"), sura);
     if (data.length === 0) {
-        d3.select(container).append("p").attr("class", "nodata").text("No citations agree with the filters.");
+        // (no genre selected: that is the reason that there is nothing to show)
+        const noGenre = activeGenres() && genreChoice.size === 0;
+        d3.select(container).append("p").attr("class", "nodata")
+            .text(noGenre ? "Select at least one genre." : "No citations agree with the filters.");
         return;
     }
     // the position of a row of the stats file in the graph: the sura, the verse or the running verse number
@@ -2039,7 +2043,7 @@ function formatAyaHeatMap(suraAya, rows) {
     const max = d3.max(counts);
     const min = d3.min(counts.filter(c => c > 0));   // (the words that are not cited have no colour)
     if (max === 0) {
-        return verseBlockHtml(suraAya, `<p>${suraAya}: ${verseTextHtml(suraAya)}</p>`) + `<p dir="ltr">There are no citations of this verse that agree with the filters.</p>`;
+        return verseBlockHtml(suraAya, `<p>${suraAya}: ${verseTextHtml(suraAya)}</p>`) + `<p dir="ltr">${activeGenres() && genreChoice.size === 0 ? "Select at least one genre." : "There are no citations of this verse that agree with the filters."}</p>`;
     }
     const colorScale = (min === max)
         ? () => "orange"
