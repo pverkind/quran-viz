@@ -745,8 +745,40 @@ function matchesGenre(genre, selected) {
     return Array.from(genre).some(letter => selected.has(letter));
 }
 
+/* A number of citations per million words, but at least 1 (a count that is more than 0 but less than 1 per million is shown as 1;
+   0 stays 0: there is nothing to show) */
+function atLeastOnePerMillion(value) {
+    return value > 0 ? Math.max(1, value) : 0;
+}
+
+/* The number of words of the texts of each genre or century (the sizes of the groups that are compared),
+   for the numbers that are relative to the size of the corpus.
+   sizes: [{year, century, genre, words}, ...] (one row for each text: see @text_sizes_<release>.csv; genre: the genre code
+       of the text ("BH") or "NA"; words: a number or NaN/null if not known: these texts are skipped)
+   byGenre: true: the sizes of the genres (a text of several genres counts in each of its genres); false: of the centuries
+   filters: {centuryMin, centuryMax, yearMin, yearMax, genres}: only the texts that agree with the filters of the graphs
+       are counted (genres: a Set of the selected genres, or null if all genres are selected: see matchesGenre)
+   Returns: a Map: genre letter (or "NA") or century (number) -> the number of words */
+function corpusSizes(sizes, byGenre, filters) {
+    const result = new Map();
+    for (const t of sizes) {
+        if (!(t.words > 0)
+                || t.century < filters.centuryMin || t.century > filters.centuryMax
+                || t.year < filters.yearMin || t.year > filters.yearMax
+                || !matchesGenre(t.genre, filters.genres)) {
+            continue;
+        }
+        const keys = !byGenre ? [t.century]
+            : (t.genre && t.genre !== "NA" ? Array.from(t.genre) : ["NA"]).filter(letter => !filters.genres || filters.genres.has(letter));
+        for (const key of keys) {
+            result.set(key, (result.get(key) || 0) + t.words);
+        }
+    }
+    return result;
+}
+
 if (typeof module !== "undefined" && module.exports) {
-    module.exports = {matchesGenre,quotationKey, buildRepeatedLookup, canonicalKey, parseQuotationKey, mergeQuotations, tokenCounts,
+    module.exports = {atLeastOnePerMillion,corpusSizes,matchesGenre,quotationKey, buildRepeatedLookup, canonicalKey, parseQuotationKey, mergeQuotations, tokenCounts,
                       buildRanges, appearancesOf, filterQuotationsByRange,
                       textKey, segmentOf, continuationSegments, resolveWholeQuotations,
                       quotationsAtWord, textsOfQuotation, countByVerse, parseImplicit, citedPieces, normaliseArabic, buildSearch, isExcludedQuotation,

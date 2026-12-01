@@ -328,6 +328,12 @@
             <input type="checkbox" id="compareGenre" disabled>
             <label for="compareGenre" title="A row for each genre (a text of two genres is in both rows). Century and genre cannot be combined">genre</label>
         </div>
+
+        <div class="radio-toolbar disabled" id="corpusToggle" title="Only when comparing: divide the numbers of citations by the number of words of all the texts of the genre or century (the texts that agree with the century, year and genre filters), so that genres or centuries of different sizes can be compared: citations per million words of the genre or century (a number of less than 1 per million is shown as 1)">
+            <input type="checkbox" id="perMillionBtn" name="corpus">
+            <label for="perMillionBtn">adjust for subcorpus size</label>
+            <span id="corpusStatus" class="toolbar-label"></span>
+        </div>
     </div>
 </details>
 

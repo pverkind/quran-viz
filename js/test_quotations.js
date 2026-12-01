@@ -834,6 +834,56 @@ test("matchesGenre: a text agrees if it has at least one of the chosen genres", 
     assert.ok(matchesGenre(undefined, new Set(["NA"])));          // (data without genres)
 });
 
+test("corpusSizes: the number of words of the genres and centuries, with the filters of the graphs", () => {
+    const {corpusSizes} = require("./quotations.js");
+    const sizes = [
+        {year: 50, century: 1, genre: "BH", words: 100},
+        {year: 150, century: 2, genre: "B", words: 200},
+        {year: 250, century: 3, genre: "NA", words: 400},
+        {year: 260, century: 3, genre: "H", words: 800},
+        {year: 270, century: 3, genre: "H", words: NaN},      // (the size is not known: skipped)
+    ];
+    const all = {centuryMin: 1, centuryMax: 15, yearMin: 1, yearMax: 1450, genres: null};
+    // by century:
+    assert.deepStrictEqual(Array.from(corpusSizes(sizes, false, all)), [[1, 100], [2, 200], [3, 1200]]);
+    // by genre: a text of two genres counts in both of them:
+    assert.deepStrictEqual(Object.fromEntries(corpusSizes(sizes, true, all)), {B: 300, H: 900, NA: 400});
+    // the year and century filters apply:
+    assert.deepStrictEqual(Array.from(corpusSizes(sizes, false, {...all, yearMin: 100, yearMax: 255})), [[2, 200], [3, 400]]);
+    assert.deepStrictEqual(Array.from(corpusSizes(sizes, false, {...all, centuryMin: 3})), [[3, 1200]]);
+    // the genre filter: the texts of the selected genres (a text of several genres: only the selected ones are counted in the groups)
+    assert.deepStrictEqual(Object.fromEntries(corpusSizes(sizes, true, {...all, genres: new Set(["B"])})), {B: 300});
+    assert.deepStrictEqual(Array.from(corpusSizes(sizes, false, {...all, genres: new Set(["B"])})), [[1, 100], [2, 200]]);
+    assert.deepStrictEqual(Object.fromEntries(corpusSizes(sizes, true, {...all, genres: new Set(["NA", "H"])})), {H: 900, NA: 400});
+    assert.strictEqual(corpusSizes(sizes, true, {...all, genres: new Set()}).size, 0);
+});
+
+test("atLeastOnePerMillion: counts of less than 1 per million are 1", () => {
+    const {atLeastOnePerMillion} = require("./quotations.js");
+    assert.strictEqual(atLeastOnePerMillion(0.02), 1);
+    assert.strictEqual(atLeastOnePerMillion(1), 1);
+    assert.strictEqual(atLeastOnePerMillion(37.5), 37.5);
+    assert.strictEqual(atLeastOnePerMillion(0), 0);
+});
+
+test("the sizes of the genres in the data of the app", () => {
+    const {corpusSizes} = require("./quotations.js");
+    const lines = fs.readFileSync(path.join(__dirname, "..", "data", `@text_sizes_${release}.csv`), "utf-8").split(/\r?\n/).filter(Boolean);
+    assert.strictEqual(lines[0], "text_id,year,genre,n_words");
+    const sizes = lines.slice(1).map(l => {
+        const [id, year, genre, words] = l.split(",");
+        return {year: +year, century: Math.ceil(+year / 100), genre, words: words === "" ? NaN : +words};
+    });
+    const all = {centuryMin: 1, centuryMax: 15, yearMin: 1, yearMax: 1450, genres: null};
+    assert.ok(sizes.length > 1000);
+    const byCentury = corpusSizes(sizes, false, all);
+    const total = Array.from(byCentury.values()).reduce((a, b) => a + b, 0);
+    assert.ok(total > 1e8);
+    // (the sizes of the genres add up to more than the whole corpus: texts of several genres are in each of them)
+    const byGenre = Array.from(corpusSizes(sizes, true, all).values()).reduce((a, b) => a + b, 0);
+    assert.ok(byGenre >= total);
+});
+
 test("formatContextHtml: headings, small grey page numbers, line breaks", () => {
     const {formatContextHtml} = require("./quotations.js");
     assert.strictEqual(formatContextHtml("a\nb"), "a<br>b");

@@ -41,8 +41,11 @@ d3.selectAll("#compareCentury, #compareGenre").on("change", function() {
     if (this.checked) {
         document.getElementById(this.id === "compareGenre" ? "compareCentury" : "compareGenre").checked = false;
     }
+    updateCorpusToggle();
     updateData();
 });
+// numbers per million words of the genre or century (only when comparing)
+d3.selectAll('input[name="corpus"]').on("change", corpusSizeChanged);
 d3.selectAll('input[name="locations"]').on("change", () => updateData());
 d3.selectAll('input[name="frequent"]').on("change", frequentModeChanged);
 d3.selectAll('input[name="ellipsis"]').on("change", () => updateData());
@@ -93,6 +96,8 @@ function resetFilters(){
     setAllGenres(true);
     // (the other settings that are listed with the active filters:)
     document.getElementById("includeEllipsisBtn").checked = true;
+    document.getElementById("perMillionBtn").checked = false;
+    d3.select("#corpusStatus").text("");
     if (document.getElementById("excludeFrequentBtn").checked) {
         document.getElementById("includeFrequentBtn").checked = true;
         d3.select("#frequentPanel").style("display", "none");
@@ -106,6 +111,7 @@ function resetFilters(){
 
 function removeAllGraphs(){
     d3.selectAll("#plotToggle, #compareToggle, #numbersToggle, #locationsToggle").classed("disabled", tableVizBtn.checked);   // (bar plot or heat map: not for the table)
+    updateCorpusToggle();
     d3.selectAll("#scatter1 svg, #scatter2 svg, .nodata, .graph-controls").remove();
     verseSelectors = {};
     d3.select("#ayaTextDiv").html("");
@@ -543,8 +549,24 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
     const relative = document.getElementById("relativeBtn").checked;
     const wordsAt = pos => container === "#scatter2" ? ayaWords[`${sura}.${pos}`]
                          : (dataXVar === "sura_aya" ? ayaWords[ayaKeys[pos - 1]] : suraWords[pos]);
-    const valueOf = r => relative ? r.count / wordsAt(posOfRow(r)) : r.count;
-    const fmt = relative ? (v => d3.format(v < 1000 ? ".3~g" : ".3~s")(v)) : (v => v);
+    // (compare by century or by genre: the heat map has a row for each century or genre, the bars are stacked by century or genre)
+    const compareByGenre = document.getElementById("compareGenre").checked;
+    const comparing = compareByGenre || document.getElementById("compareCentury").checked;
+    const rowKey = r => compareByGenre ? r.genre : r.century;   // (the row of a heat map or the panel of a bar plot of a row of the data)
+    // numbers per million words of the genre or century (only when comparing): the factor for the rows of a genre or century
+    const corpus = comparing ? corpusScaleFunction(compareByGenre) : null;
+    const wordsOf = r => relative ? wordsAt(posOfRow(r)) : 1;   // (relative numbers: per word of the sura or verse)
+    const valueOf = r => r.count * (corpus ? corpus(rowKey(r)) : 1) / wordsOf(r);
+    // the number of citations of a group of rows (of the same genre or century, and the same sura or verse):
+    // per million words: at least 1 (see atLeastOnePerMillion; the minimum is for the number per million words,
+    // before it is divided by the number of words of the sura or verse)
+    const totalOf = rows => corpus ? atLeastOnePerMillion(d3.sum(rows, r => r.count * corpus(rowKey(r)))) / wordsOf(rows[0])
+                                   : d3.sum(rows, valueOf);
+    const scaled = relative || corpus;   // (numbers with decimals)
+    const fmt = scaled ? (v => d3.format(v < 1000 ? ".3~g" : ".3~s")(v)) : (v => v);
+    // what the numbers are:
+    const unit = (corpus ? (relative ? "citations per word, per million words" : "citations per million words")
+                         : (relative ? "citations per word" : "citations"));
     // format data for the scatterplot:
     const aggregatedData = d3.flatRollup(data, v => d3.sum(v, valueOf), d => d[xVar]);
     const formattedData = Array.from(aggregatedData, ([x, y]) => ({ [xVar]: x, [yVar]: y}));
@@ -561,10 +583,6 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
 
     // build the scatter plot:
     
-    // (compare by century or by genre: the heat map has a row for each century or genre, the bars are stacked by century or genre)
-    const compareByGenre = document.getElementById("compareGenre").checked;
-    const comparing = compareByGenre || document.getElementById("compareCentury").checked;
-    const rowKey = r => compareByGenre ? r.genre : r.century;   // (the row of a heat map or the panel of a bar plot of a row of the data)
     const rowName = key => compareByGenre ? `genre: ${genreName(key)}` : `century ${key}`;
     const heatMap = document.getElementById("heatPlotBtn").checked;
     // the rows of a heat map or the facets of a bar plot (centuries or genres; without comparing: one row, one bar plot)
@@ -677,7 +695,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
                   .attr("stroke", "blue")
         } else {
             // a bar plot for each century, above each other (the same y scale: the plots can be compared)
-            const byCentury = d3.rollup(data, v => d3.sum(v, valueOf), rowKey, posOfRow);
+            const byCentury = d3.rollup(data, totalOf, rowKey, posOfRow);
             const maxCount = d3.max(Array.from(byCentury.values(), m => d3.max(m.values()))) || 1;
             y = d3.scaleLinear().domain([0, maxCount]).range([panelHeight, 0]);
             const barOf = new Map(formattedData.map(d => [d[xVar], d]));
@@ -686,7 +704,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
             centuries.forEach((century, i) => {
                 const panel = svg.append("g").attr("transform", `translate(0,${panelTop(i)})`);
                 panel.append("rect").attr("width", width).attr("height", panelHeight).attr("fill", i % 2 ? "#fff" : "#f5f8fb");
-                panel.append("g").call(d3.axisLeft(y).ticks(3).tickFormat(relative ? fmt : d3.format("~s")));
+                panel.append("g").call(d3.axisLeft(y).ticks(3).tickFormat(scaled ? fmt : d3.format("~s")));
                 panel.append("text").attr("x", 4).attr("y", 11).attr("font-size", 10).attr("fill", "#555").text(rowName(century));
                 for (const [pos, count] of byCentury.get(century) || []) {
                     barData.push({...barOf.get(pos), [yVar]: count, panel: i, century});
@@ -702,7 +720,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         // the label of the y axis:
         svg.append("text").attr("transform", "rotate(-90)").attr("x", -height / 2).attr("y", -margin.left + 12)
             .attr("text-anchor", "middle").attr("font-size", 11).attr("fill", "#555")
-            .text(relative ? "citations per word" : "citations");
+            .text(unit);
         position = d => [x(d[xVar]), yPos(d)];
     } else {
         // a heat map: a column for each sura or verse (a column for several verses if there are more than pixels),
@@ -731,7 +749,12 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         const cells = [];
         for (const [b, byCentury] of d3.rollup(data, v => d3.sum(v, r => r.count), r => binOf(posOfRow(r)), rowOf)) {
             for (const [century, count] of byCentury) {
-                cells.push({colId: b, century, count: relative ? count / wordsOfColumn(b) : count, rep: reps.get(b)});
+                // (per million words: at least 1; a genre or century without texts has no cell)
+                const perMillion = corpus ? atLeastOnePerMillion(count * corpus(century)) : count;
+                if (corpus && perMillion === 0) {
+                    continue;
+                }
+                cells.push({colId: b, century, count: perMillion / (relative ? wordsOfColumn(b) : 1), rep: reps.get(b)});
             }
         }
         const maxCount = d3.max(cells, c => c.count) || 1;
@@ -764,7 +787,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
             .attr("height", yb.bandwidth())
             .attr("fill", c => color(c.count))
             .style("pointer-events", "none")
-            .append("title").text(c => `${label(c.rep)}${comparing ? `, ${rowName(c.century)}` : ""}: ${fmt(c.count)} ${relative ? "citations per word" : "citations"}`);
+            .append("title").text(c => `${label(c.rep)}${comparing ? `, ${rowName(c.century)}` : ""}: ${fmt(c.count)} ${unit}`);
 
         // a legend in the top margin: the colour scale:
         const gradient = root.append("defs").append("linearGradient").attr("id", `legend-${container.slice(1)}`);
@@ -959,7 +982,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         .attr("text-anchor", "middle")
         .attr("font-size", 12)
         .attr("fill", "#555")
-        .text(relative && heat ? `${title} (citations per word)` : title);   // (the y axis label of the bar plots says it already)
+        .text(unit !== "citations" && heat ? `${title} (${unit})` : title);   // (the y axis label of the bar plots says it already)
 
     colorSelectedSura();
 
@@ -1628,6 +1651,71 @@ function showAyaHeatMap(suraAya) {
     });
 }
 
+/* The sizes of the texts (number of words): [{year, century, genre, words}, ...] (data/@text_sizes_<release>.csv);
+   they are loaded when the user asks for numbers per million words (see corpusSizeChanged) */
+var textSizes = null;
+var textSizesPromise;
+function loadTextSizes() {
+    if (!textSizesPromise) {
+        textSizesPromise = d3.csv(`${dataFolder}/@text_sizes_${release}.csv`).then(rows => {
+            textSizes = rows.map(r => ({year: +r.year, century: Math.ceil(+r.year / 100), genre: r.genre,
+                                        words: r.n_words === "" ? NaN : +r.n_words}));
+            return textSizes;
+        });
+        textSizesPromise.catch(() => { textSizesPromise = undefined; });   // (so that it can be tried again)
+    }
+    return textSizesPromise;
+}
+
+/* Whether the numbers are per million words of the genre or century (the checkbox "adjust for subcorpus size") */
+function perMillionWords() {
+    return document.getElementById("perMillionBtn").checked;
+}
+
+/* Whether the graphs compare the centuries or the genres */
+function comparingGroups() {
+    return document.getElementById("compareCentury").checked || document.getElementById("compareGenre").checked;
+}
+
+/* The buttons for the corpus size can only be used if the graphs compare centuries or genres (and are not the table) */
+function updateCorpusToggle() {
+    d3.select("#corpusToggle").classed("disabled", !comparingGroups() || tableVizBtn.checked);
+}
+
+/* The user has (un)checked "adjust for subcorpus size" (show the numbers per million words of the genre or century) */
+function corpusSizeChanged() {
+    const status = d3.select("#corpusStatus");
+    if (!perMillionWords()) {
+        status.text("");
+        updateVisuals();
+        return;
+    }
+    status.text("Loading...");
+    loadTextSizes().then(() => {
+        status.text("");
+        updateVisuals();
+    }).catch(error => {
+        console.error(error);
+        status.text("The sizes of the texts could not be loaded.");
+        document.getElementById("perMillionBtn").checked = false;
+    });
+}
+
+/* The factor that turns the number of citations of a genre or century into the number per million words:
+   a function of the genre letter (or "NA"), or of the century if byGenre is false: 1000000 / the number of words of the texts
+   of the genre or century that agree with the filters (see corpusSizes), or 0 if there are no such texts.
+   Returns null if the numbers are not per million words (or the sizes of the texts have not been loaded) */
+function corpusScaleFunction(byGenre) {
+    if (!perMillionWords() || !textSizes) {
+        return null;
+    }
+    const value = id => +d3.select(`#${id}`).property("value");
+    const sizes = corpusSizes(textSizes, byGenre, {
+        centuryMin: value("centuryInputMin"), centuryMax: value("centuryInputMax"),
+        yearMin: value("yearInputMin"), yearMax: value("yearInputMax"), genres: activeGenres()});
+    return key => sizes.get(key) ? 1e6 / sizes.get(key) : 0;
+}
+
 /* The names of the texts (version URIs of the OpenITI corpus) by the text_id of the verse files */
 var textIdsPromise;
 function loadTextIds() {
@@ -1751,6 +1839,9 @@ function describeActiveSettings() {
     }
     if (ignoreImplicit()) {
         parts.push("implied words ignored");
+    }
+    if (perMillionWords() && comparingGroups()) {
+        parts.push("adjusted for subcorpus size");
     }
     return parts.join(", ");
 }
