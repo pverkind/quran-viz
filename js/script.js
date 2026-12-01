@@ -554,7 +554,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
     const panelGap = 6;
     const height = heatMap ? (comparing ? 400 : 70)           // (a heat map with one row is not high)
                            : (comparing ? centuries.length * (panelHeight + panelGap) - panelGap : 400);
-    const margin = { top: 20, right: 20, bottom: 30, left: heatMap ? (compareByGenre ? 150 : 40) : 60 };   // (a heat map by genre has the names of the genres)   // (the bars have long numbers on the y axis)
+    const margin = { top: heatMap ? 20 : 10, right: 20, bottom: 50, left: heatMap ? (compareByGenre ? 150 : 40) : 60 };   // (a heat map by genre has the names of the genres)   // (the bars have long numbers on the y axis)
     
     // build the plot's canvas:
     const root = d3.select(container)
@@ -925,16 +925,17 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         }
     }
 
-    // add the title to the graph:
-    const aboveGraph = heat || comparing;
+    // the label of the x axis (it says what the graph shows: the suras, the verses of a sura or all verses):
     if (title == "Verses") {
         title = `Verses in sura ${sura} - ${SURA_NAMES[sura - 1]}`;
     }
     svg.append("text")
-        .attr("x", aboveGraph ? 0 : width / 2)
-        .attr("y", aboveGraph ? -6 : margin.top)   // (a heat map or the bar plots of the centuries cover the top of the graph: the title is above it)
-        .attr("text-anchor", aboveGraph ? "start" : "middle")
-        .text(relative ? `${title} (citations per word)` : title);
+        .attr("x", width / 2)
+        .attr("y", height + 40)
+        .attr("text-anchor", "middle")
+        .attr("font-size", 12)
+        .attr("fill", "#555")
+        .text(relative && heat ? `${title} (citations per word)` : title);   // (the y axis label of the bar plots says it already)
 
     // draw the hint on top of the lines and dots:
     hint.raise();
@@ -1352,7 +1353,7 @@ function addLocationControls(container, kind, sura) {
     }
     if (kind !== "sura") {
         if (kind === "verses") { box.append("span").attr("class", "gap"); }
-        box.append("span").text("Select an aya:");
+        box.append("span").text("Select a verse:");
         step("ayaPrev", "&lt;", "Previous verse", () => goToVerse(neighbourVerse(box, -1)));
         box.append("select").attr("class", "ayaSelect").attr("title", "Select a verse: the same as a click on its bar")
             .on("change", function() {
