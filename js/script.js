@@ -97,7 +97,7 @@ function resetFilters(){
 
 function removeAllGraphs(){
     d3.selectAll("#plotToggle, #compareToggle, #numbersToggle, #locationsToggle").classed("disabled", tableVizBtn.checked);   // (bar plot or heat map: not for the table)
-    d3.selectAll("#scatter1 svg, #scatter2 svg, .nodata").remove();
+    d3.selectAll("#scatter1 svg, #scatter2 svg, .nodata, .graph-controls").remove();
     verseSelectors = {};
     d3.select("#ayaTextDiv").html("");
     currentAyaKey = null;
@@ -501,6 +501,7 @@ function filterVerseRows(rows, suraAya) {
    title: "Suras", "Verses" (the verses of the sura) or "All Verses"; sura: the sura of "Verses" */
 function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
     const dataXVar = xVar;
+    addLocationControls(container, container === "#scatter2" ? "aya" : (xVar === "sura" ? "sura" : "verses"), sura);
     if (data.length === 0) {
         d3.select(container).append("p").attr("class", "nodata").text("No citations agree with the filters.");
         return;
@@ -816,6 +817,12 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
             return;
         }
         highlight(d);
+        if (isSuraPlot) {
+            setLocationSelects(d.sura, "");
+        } else {
+            const [s, a] = d.sura_aya.split(".");
+            setLocationSelects(+s, +a);
+        }
         if (title === "Suras") {
             // clicking on a sura shows its verses and the quotations of the sura in the table:
             hoverOverBar(d);
@@ -926,7 +933,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
 /* Show the verses of a sura (that the mouse is over, or that the user has clicked on) in the second graph.
    If it is another sura than the one that was shown, the aya filter is reset to all the verses of the sura. */
 function filterScatter2(clickedDotD) {
-    d3.selectAll("#scatter2 svg, #scatter2 .nodata").remove();   // (the graph and the message that there is no data)
+    d3.selectAll("#scatter2 svg, #scatter2 .nodata, #scatter2 .graph-controls").remove();   // (the graph and the message that there is no data)
     if (verseSura !== clickedDotD.sura) {
         document.getElementById("ayaInputMin").value = 1;
         document.getElementById("ayaInputMax").value = ayasInSura[clickedDotD.sura];
@@ -939,11 +946,13 @@ function filterScatter2(clickedDotD) {
 
 function buildSuraLevelViz(){
     removeAllGraphs()
+    setLocationSelects("", "");
     createScatterPlot("#scatter1", filterArray(currentQdata(), {aya: true}), "sura", "count", "Suras", null, 400);
 }
 
 function buildAyaLevelViz() {
     removeAllGraphs()
+    setLocationSelects("", "");
     createScatterPlot("#scatter1", filterArray(currentQdata()), "sura_aya", "count", "All Verses", null, 800);
 }
 
@@ -1165,6 +1174,7 @@ function showQuotationsOf(type, id){
 /*Display a table displaying the top X ngrams*/
 function buildTableViz(){
     removeAllGraphs()
+    setLocationSelects("", "");
     // (the table needs the repeated ngrams to merge the same quotation at different locations)
     Promise.resolve(repeatedNgramsReady).then(() => loadNgramsAndBuildTable());
 }
@@ -1299,9 +1309,113 @@ function goToVerse(suraAya) {
         filterScatter2({sura});   // (the verses of the sura of the new verse)
     }
     heatmapLocked = true;
+    setLocationSelects(sura, +suraAya.split(".")[1]);
     Object.values(verseSelectors).forEach(select => select(suraAya));
     showAyaHeatMap(suraAya);
     showQuotationsOf("verse", suraAya);
+}
+
+var locationSura = "";   // the sura that is selected (by a click on a bar or by the dropdowns): a number, or "" (none)
+var locationAya = "";    // the verse (number in the sura) that is selected: a number, or "" (none)
+
+/* The dropdowns and the buttons for the previous and next sura or verse, at the top of the card of a graph
+   (same effect as a click on a bar).
+   kind: "sura" (the graph of suras: a sura dropdown), "aya" (the verses of a sura: a verse dropdown) or
+   "verses" (the graph of all verses: both).
+   sura: the sura of the graph of kind "aya" */
+function addLocationControls(container, kind, sura) {
+    const box = d3.select(container).insert("div", ":first-child")
+        .attr("class", "graph-controls").attr("data-kind", kind).attr("data-sura", sura || "");
+    const step = (cls, label, title, onClick) => box.append("button").attr("type", "button").attr("class", cls)
+        .attr("title", title).html(label).on("click", onClick);
+    if (kind !== "aya") {
+        box.append("span").text("Sura:");
+        step("suraPrev", "&lt;", "Previous sura", () => goToSura(+locationSura - 1));
+        box.append("select").attr("class", "suraSelect").attr("title", "Select a sura: the same as a click on its bar")
+            .on("change", function() {
+                if (this.value) { goToSura(+this.value); }
+            })
+            .selectAll("option").data(["", ...d3.range(1, 115)]).enter().append("option")
+                .attr("value", d => d).text(d => d ? `${d}. ${SURA_NAMES[d - 1]}` : "-");
+        step("suraNext", "&gt;", "Next sura", () => goToSura(+locationSura + 1));
+    }
+    if (kind !== "sura") {
+        if (kind === "verses") { box.append("span").attr("class", "gap"); }
+        box.append("span").text("Aya:");
+        step("ayaPrev", "&lt;", "Previous verse", () => goToVerse(neighbourVerse(box, -1)));
+        box.append("select").attr("class", "ayaSelect").attr("title", "Select a verse: the same as a click on its bar")
+            .on("change", function() {
+                const s = controlsSura(box);
+                if (s && this.value) { goToVerse(`${s}.${this.value}`); }
+            });
+        step("ayaNext", "&gt;", "Next verse", () => goToVerse(neighbourVerse(box, +1)));
+    }
+    refreshLocationControls(box);
+}
+
+/* The sura of the verses of the controls of a graph: the sura of the graph of verses of a sura, or the selected sura */
+function controlsSura(box) {
+    return +box.attr("data-sura") || +locationSura || 0;
+}
+
+/* The verse ("sura.aya") before or after the verse in the dropdown (the first verse of the sura if none is selected) */
+function neighbourVerse(box, direction) {
+    const s = controlsSura(box);
+    const aya = box.select(".ayaSelect").property("value");
+    if (!aya) {
+        return direction > 0 ? `${s}.1` : null;
+    }
+    return ayaKeys[ayaTokenIndexD[`${s}.${aya}`] - 1 + direction] || null;
+}
+
+/* Show the selected sura and verse in the dropdowns of a graph, and enable the buttons that can be used */
+function refreshLocationControls(box) {
+    const suraSelect = box.select(".suraSelect");
+    if (!suraSelect.empty()) {
+        suraSelect.property("value", locationSura);
+        box.select(".suraPrev").property("disabled", !(+locationSura > 1));
+        box.select(".suraNext").property("disabled", +locationSura >= 114);
+    }
+    const ayaSelect = box.select(".ayaSelect");
+    if (!ayaSelect.empty()) {
+        const s = controlsSura(box);
+        if (ayaSelect.attr("data-sura") !== String(s)) {   // (the verses of another sura)
+            ayaSelect.selectAll("option").remove();
+            ayaSelect.selectAll("option").data(["", ...d3.range(1, (s ? ayasInSura[s] : 0) + 1)]).enter()
+                .append("option").attr("value", d => d).text(d => d || "-");
+            ayaSelect.attr("data-sura", s);
+        }
+        ayaSelect.property("value", (+locationSura === s || !+locationSura) ? locationAya : "");
+        box.select(".ayaPrev").property("disabled", !neighbourVerse(box, -1));
+        box.select(".ayaNext").property("disabled", !neighbourVerse(box, +1));
+    }
+}
+
+/* Show a sura and a verse in the dropdowns of the graphs (the empty string: nothing selected; the graphs do not change) */
+function setLocationSelects(sura, aya) {
+    locationSura = sura;
+    locationAya = aya;
+    d3.selectAll(".graph-controls").each(function() { refreshLocationControls(d3.select(this)); });
+}
+
+/* Select a sura (the dropdown): like a click on the bar of the sura in the graph of suras;
+   in the graph of verses (which has no bars for suras): the first verse of the sura */
+function goToSura(sura) {
+    if (!suraVizBtn.checked) {
+        goToVerse(`${sura}.1`);
+        return;
+    }
+    setLocationSelects(sura, "");
+    d3.select("#ayaTextDiv").html("");
+    currentAyaKey = null;
+    heatmapVerse = null;
+    selectedWord = null;
+    filterScatter2({sura});    // (the verses of the sura)
+    suraLocked = true;
+    if (verseSelectors["#scatter1"]) {
+        verseSelectors["#scatter1"](`${sura}.1`);   // (marks the bar of the sura)
+    }
+    showQuotationsOf("sura", String(sura));
 }
 
 d3.select("#ayaTextDiv").on("click.verseButtons", event => {

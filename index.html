@@ -41,6 +41,12 @@
             margin-bottom: 16px;
         }
         .card:empty { display: none; }   /* (the containers are emptied by the script) */
+        /* the dropdowns and the buttons for the previous and next sura or verse, above a graph (see addLocationControls) */
+        .graph-controls { display: flex; gap: 6px; align-items: center; justify-content: center; margin-bottom: 6px; font-size: 14px; color: #555; }
+        .graph-controls select { font-size: 14px; padding: 2px 4px; max-width: 200px; }
+        .graph-controls button { font-size: 14px; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 4px; background: white; color: var(--accent); cursor: pointer; }
+        .graph-controls button:disabled { opacity: 0.4; cursor: not-allowed; }
+        .graph-controls .gap { width: 12px; }
         #graphs { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
         #graphs .card { margin-bottom: 0; }
         #graphs:not(:has(.card:not(:empty))) { display: none; }
