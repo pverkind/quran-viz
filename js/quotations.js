@@ -729,10 +729,11 @@ function citationsOfText(rows, qstart, qend, textId) {
 
 /* Whether the genres of a text agree with the genre filter.
    genre: the genre code of the text: the letters of its genres ("BH": biographical and historical), or "NA" if it is not known
-   selected: a Set of the letters that the user has chosen (and "NA" for the texts without genre); nothing chosen: all texts.
-   A text agrees if it has at least one of the chosen genres. */
+   selected: a Set of the letters that are selected (and "NA" for the texts without genre); null (or undefined): no filter,
+   all texts agree; an empty Set: no text agrees.
+   A text agrees if it has at least one of the selected genres. */
 function matchesGenre(genre, selected) {
-    if (!selected || selected.size === 0) {
+    if (!selected) {
         return true;
     }
     if (genre === "NA" || !genre) {

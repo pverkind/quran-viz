@@ -90,8 +90,7 @@ function resetFilters(){
     document.getElementById("lenInputMin").value = 1;
     document.getElementById("lenInputMax").value = 300;
     document.getElementById("searchInput").value = "";
-    genreChoice.clear();
-    d3.selectAll("#genreToggle input").property("checked", false);
+    setAllGenres(true);
 
     applySearch()   // (draws the graphs again)
 }
@@ -149,7 +148,7 @@ function dataKey(allLocations) {
     return `${allLocations}|${search ? search.term : ""}|${excluded.size ? excludedVersion : ""}|${ignoreImplicit()}|${genreKey()}|${compareGenre()}`;
 }
 
-var genreChoice = new Set();   // the genres that the user has chosen (letters, and "NA"); empty: all texts
+var genreChoice = new Set();   // the genres that are selected (letters, and "NA"): all of them at the start (see below); none: no texts
 var genreOrder = [];           // the genres (letters, and "NA") in the order of the buttons (see below)
 var genreNames = {};           // letter: the name of the genre ("[H] historical (tawāriḫ)": "historical")
 
@@ -163,18 +162,35 @@ function compareGenre() {
     return document.getElementById("compareGenre").checked;
 }
 
+/* The genre filter: a Set with the selected genres, or null if all genres are selected (no filtering at all:
+   also texts with a genre that has no button are then used) */
+function activeGenres() {
+    return (genreOrder.length === 0 || genreChoice.size >= genreOrder.length) ? null : genreChoice;
+}
+
 function genreKey() {
-    return Array.from(genreChoice).sort().join("");
+    const active = activeGenres();
+    return active ? "g:" + Array.from(active).sort().join("") : "";
+}
+
+/* Select all genres or none (the buttons and genreChoice; the graphs are not updated) */
+function setAllGenres(selectAll) {
+    genreChoice = new Set(selectAll ? genreOrder : []);
+    d3.selectAll("#genreToggle input").property("checked", selectAll);
 }
 
 /* Build the genre buttons from resources/@genres.json (the toolbar stays hidden if the file is not there) */
 d3.json("resources/@genres.json").then(genres => {
     const toolbar = d3.select("#genreToggle");
+    toolbar.append("button").attr("type", "button").attr("class", "genre-all").text("all").attr("title", "Select all genres")
+        .on("click", () => { setAllGenres(true); updateData(); });
+    toolbar.append("button").attr("type", "button").attr("class", "genre-none").text("none").attr("title", "Unselect all genres")
+        .on("click", () => { setAllGenres(false); updateData(); });
     const letters = Object.keys(genres).sort((a, b) => (a.charCodeAt(0) > 127) - (b.charCodeAt(0) > 127) || (a < b ? -1 : 1));
     for (const letter of [...letters, "NA"]) {
         const label = letter === "NA" ? "genre not known" : genres[letter].label;
         const id = `genre${letters.indexOf(letter)}Btn`;
-        toolbar.append("input").attr("type", "checkbox").attr("id", id).attr("value", letter)
+        toolbar.append("input").attr("type", "checkbox").attr("id", id).attr("value", letter).property("checked", true)
             .on("change", function() {
                 if (this.checked) { genreChoice.add(letter); } else { genreChoice.delete(letter); }
                 updateData();
@@ -183,6 +199,7 @@ d3.json("resources/@genres.json").then(genres => {
     }
     toolbar.style("display", null);
     genreOrder = [...letters, "NA"];
+    genreChoice = new Set(genreOrder);   // (all genres are selected at the start)
     for (const letter of letters) {
         // (without the letter and the Arabic term between brackets)
         genreNames[letter] = genres[letter].label.replace(/^\[.+?\]\s*/, "").replace(/\s*\(.*\)\s*$/, "");
@@ -197,7 +214,7 @@ function ignoreImplicit() {
 
 /* Whether the graphs show the stats file (the quotations at their first location, without any other settings) */
 function showsStatsFile(allLocations) {
-    return !allLocations && !search && excluded.size === 0 && !ignoreImplicit() && genreChoice.size === 0 && !compareGenre();
+    return !allLocations && !search && excluded.size === 0 && !ignoreImplicit() && !activeGenres() && !compareGenre();
 }
 
 /* The data of the graphs: the quotations at their first location in the Qurʾān (the stats file),
@@ -219,14 +236,14 @@ function computeQdata(allLocations) {
     const current = search;
     const excludedNow = excluded;
     const ignoreNow = ignoreImplicit();
-    const genreNow = new Set(genreChoice);
+    const genreNow = activeGenres() && new Set(activeGenres());   // (null: all genres)
     const byGenre = compareGenre();
     return Promise.all([loadNgrams(), repeatedNgramsReady]).then(([rows]) => {
         if (qdataCache.has(key)) {
             return;
         }
         let used = current ? rows.filter(d => current.contains(d.start_token, d.end_token)) : rows;
-        if (genreNow.size) {
+        if (genreNow) {
             used = used.filter(d => matchesGenre(d.genre, genreNow));
         }
         if (excludedNow.size) {
@@ -243,12 +260,12 @@ function computeQdata(allLocations) {
             qdataCache.set(key, toRows(count(used)));
         } else {
             // the rows of each genre: a text of several genres is in the rows of each of them
-            // (the chosen genres only, if the user has chosen some):
+            // (the selected genres only, if not all are selected):
             const ofGenre = new Map();
             for (const d of used) {
                 const letters = (d.genre && d.genre !== "NA") ? Array.from(d.genre) : ["NA"];
                 for (const letter of letters) {
-                    if (genreNow.size === 0 || genreNow.has(letter)) {
+                    if (!genreNow || genreNow.has(letter)) {
                         if (!ofGenre.has(letter)) {
                             ofGenre.set(letter, []);
                         }
@@ -468,7 +485,7 @@ function filterVerseRows(rows, suraAya) {
     const ignore = ignoreImplicit();
     return filterArray(rows, {sura: true, aya: true}).filter(d => d.total >= lenMin && d.total <= lenMax &&
         !(ignore && d.implicit === "1") &&   // (the words that an ellipsis only indicates)
-        matchesGenre(d.genre_id, genreChoice) &&
+        matchesGenre(d.genre_id, activeGenres()) &&
         (!search || termInVerse(d, suraAya)) &&
         !isExcludedQuotation(excluded, qTokensD, repeatedLookupD, d.qstart, d.qend));
 }
@@ -949,7 +966,7 @@ function filterNgrams(data) {
         d.year >= yearMin && d.year <= yearMax &&
         d.len >= lenMin && d.len <= lenMax &&
         (!search || search.contains(d.start_token, d.end_token)) &&
-        matchesGenre(d.genre, genreChoice)
+        matchesGenre(d.genre, activeGenres())
     );
 
     console.log("Number of rows after filtering: "+ filteredData.length);
@@ -1418,8 +1435,8 @@ function describeActiveFilters() {
             parts.push(`${before}${min.value}-${max.value}${after}`);
         }
     }
-    if (genreChoice.size) {
-        parts.push(`genre ${Array.from(genreChoice).join(" or ")}`);
+    if (activeGenres()) {
+        parts.push(genreChoice.size ? `genre ${Array.from(genreChoice).join(" or ")}` : "no genre");
     }
     if (search) {
         parts.push(`search "${document.getElementById("searchInput").value.trim()}"`);
