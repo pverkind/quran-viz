@@ -669,6 +669,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
                 .data(formattedData)
                 .enter()
                 .append("line")
+                  .attr("class", "bar")
                   .attr("x1", d => x(d[xVar]))
                   .attr("x2", d => x(d[xVar]))
                   .attr("y1", d => y(d[yVar]))
@@ -689,7 +690,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
                 panel.append("text").attr("x", 4).attr("y", 11).attr("font-size", 10).attr("fill", "#555").text(rowName(century));
                 for (const [pos, count] of byCentury.get(century) || []) {
                     barData.push({...barOf.get(pos), [yVar]: count, panel: i, century});
-                    panel.append("line")
+                    panel.append("line").datum(barOf.get(pos)).attr("class", "bar")
                         .attr("x1", x(pos)).attr("x2", x(pos))
                         .attr("y1", y(count)).attr("y2", y(0))
                         .attr("stroke", "blue");
@@ -957,18 +958,31 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         .attr("fill", "#555")
         .text(relative && heat ? `${title} (citations per word)` : title);   // (the y axis label of the bar plots says it already)
 
+    colorSelectedSura();
+
     // draw the hint on top of the lines and dots:
     hint.raise();
 }
 
+/* In the graph of all verses: the lines of the verses of the selected sura (see locationSura) are red */
+function colorSelectedSura() {
+    const sura = +locationSura;
+    d3.selectAll("#scatter1 line.bar").attr("stroke", d =>
+        (sura && d && d.sura_aya && +d.sura_aya.split(".")[0] === sura) ? "red" : "blue");
+}
+
 
 /* Show the verses of a sura (that the mouse is over, or that the user has clicked on) in the second graph.
-   If it is another sura than the one that was shown, the aya filter is reset to all the verses of the sura. */
+   If it is another sura than the one that was shown, the aya filter is reset to its default (all verses).
+   (NB: not to the number of verses of the sura: the aya filter also applies to the graph of all verses,
+   where it would hide all the verses with a higher number in all other suras.) */
 function filterScatter2(clickedDotD) {
     d3.selectAll("#scatter2 svg, #scatter2 .nodata, #scatter2 .graph-controls").remove();   // (the graph and the message that there is no data)
     if (verseSura !== clickedDotD.sura) {
-        document.getElementById("ayaInputMin").value = 1;
-        document.getElementById("ayaInputMax").value = ayasInSura[clickedDotD.sura];
+        for (const id of ["ayaInputMin", "ayaInputMax"]) {
+            const input = document.getElementById(id);
+            input.value = input.defaultValue;
+        }
         verseSura = clickedDotD.sura;
         highlightedVerse = null;
     }
@@ -1429,6 +1443,7 @@ function refreshLocationControls(box) {
 function setLocationSelects(sura, aya) {
     locationSura = sura;
     locationAya = aya;
+    colorSelectedSura();
     d3.selectAll(".graph-controls").each(function() { refreshLocationControls(d3.select(this)); });
 }
 
