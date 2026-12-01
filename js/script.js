@@ -735,8 +735,11 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
             }
         }
         const maxCount = d3.max(cells, c => c.count) || 1;
+        // (the lightest colour is for the cell with the fewest citations, not for 0: otherwise there is little difference
+        // between the cells, which all have many more citations; if all cells are the same: from 0)
+        const minCount = d3.min(cells, c => c.count) < maxCount ? d3.min(cells, c => c.count) : 0;
         // (a few suras and verses have many more quotations than the rest: the colour scale is logarithmic)
-        const color = d3.scaleSequentialSymlog(d3.interpolateYlOrRd).domain([0, maxCount]);
+        const color = d3.scaleSequentialSymlog(d3.interpolateYlOrRd).domain([minCount, maxCount]);
 
         const xs = d3.scaleLinear().domain([pos0 - 0.5, pos0 - 0.5 + nBins * binSize]).range([0, width]);
         const yb = d3.scaleBand().domain(centuries).range([0, height]);
@@ -766,11 +769,11 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         // a legend in the top margin: the colour scale:
         const gradient = root.append("defs").append("linearGradient").attr("id", `legend-${container.slice(1)}`);
         d3.range(0, 1.01, 0.1).forEach(t => gradient.append("stop")
-            .attr("offset", `${t * 100}%`).attr("stop-color", color(Math.expm1(t * Math.log1p(maxCount)))));
+            .attr("offset", `${t * 100}%`).attr("stop-color", d3.interpolateYlOrRd(t)));
         const legendWidth = 70;
         svg.append("rect").attr("x", width - legendWidth - 30).attr("y", -15).attr("width", legendWidth).attr("height", 8)
             .attr("fill", `url(#legend-${container.slice(1)})`);
-        svg.append("text").attr("x", width - legendWidth - 34).attr("y", -8).attr("text-anchor", "end").attr("font-size", 10).text("0");
+        svg.append("text").attr("x", width - legendWidth - 34).attr("y", -8).attr("text-anchor", "end").attr("font-size", 10).text(fmt(minCount));
         svg.append("text").attr("x", width - 26).attr("y", -8).attr("font-size", 10).text(fmt(maxCount));
 
         // the columns: invisible areas on top of the cells to hover over and click on
