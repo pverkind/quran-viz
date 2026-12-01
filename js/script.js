@@ -371,7 +371,20 @@ function frequentChanged() {
 function drawFrequentPanel() {
     const panel = d3.select("#frequentPanel");
     panel.html("");
-    const intro = panel.append("p").attr("class", "frequent-intro");
+    // the card can be minimized: the heading stays (like the card with the filters and settings: a click on it opens or closes the card)
+    const details = panel.append("details").attr("class", "frequent-details");
+    if (!frequentCollapsed) {
+        details.attr("open", "");
+    }
+    const summary = details.append("summary").attr("title", "Click to show or hide the list");
+    summary.append("strong").text("Most frequently cited quotations");
+    const note = summary.append("span").attr("class", "frequent-note");   // ("the choice has not been applied", if minimized)
+    const body = details.append("div").attr("class", "frequent-body");
+    details.on("toggle", () => {
+        frequentCollapsed = !details.property("open");
+        showNote();
+    });
+    const intro = body.append("p").attr("class", "frequent-intro");
     intro.append("span").text("The ");
     intro.append("input").attr("type", "number").attr("id", "frequentCountInput").attr("min", 1)
         .attr("max", Math.min(MAX_FREQUENT, frequentAll.length)).attr("value", frequentList.length).style("width", "5em")
@@ -381,7 +394,7 @@ function drawFrequentPanel() {
         // the user scrolls the page after typing a number: the number would change by one without the user noticing)
         .on("wheel", function() { this.blur(); });
     intro.append("span").text(` most frequently cited quotations. A checked quotation is excluded from the graphs and tables (click on "apply" after you have changed the choice):`);
-    const buttons = panel.append("p");
+    const buttons = body.append("p");
     // (the graphs are only drawn again after a click on the button "apply": that takes a while)
     const applyBtn = buttons.append("button").attr("type", "button").attr("id", "applyFrequentBtn").property("disabled", true)
         .on("click", () => {
@@ -389,10 +402,15 @@ function drawFrequentPanel() {
             markPending();
         });
     // the choice has not been applied if it is not the same as the quotations that are excluded now:
+    const isPending = () => frequentChoice.size !== excluded.size || Array.from(frequentChoice).some(key => !excluded.has(key));
     const markPending = () => {
-        const pending = frequentChoice.size !== excluded.size || Array.from(frequentChoice).some(key => !excluded.has(key));
-        applyBtn.property("disabled", !pending);   // (greyed out if there is nothing to apply)
+        applyBtn.property("disabled", !isPending());   // (greyed out if there is nothing to apply)
+        showNote();
     };
+    // (a minimized card does not show the button "apply": it says that the choice has not been applied)
+    function showNote() {
+        note.text(frequentCollapsed && isPending() ? "(the choice has not been applied: expand the card and click on apply)" : "");
+    }
     const setAll = value => {
         frequentChoice = value ? new Set(frequentList.map(q => q.key)) : new Set();
         panel.selectAll("input.frequent-check").property("checked", value);
@@ -402,7 +420,7 @@ function drawFrequentPanel() {
     buttons.append("button").attr("type", "button").text("uncheck all").on("click", () => setAll(false));
     applyBtn.text("apply");
     buttons.node().append(applyBtn.node());   // (the button to apply is the last one)
-    const table = panel.append("div").attr("class", "frequent-list").append("table").attr("dir", "rtl");
+    const table = body.append("div").attr("class", "frequent-list").append("table").attr("dir", "rtl");
     frequentList.forEach(q => {
         const ngram = parseQuotationKey(q.key, qTokenIndexD);
         const text = quranTextFromIndices(ngram.start, ngram.end);
@@ -1407,6 +1425,7 @@ var excludedVersion = 0;          // changes when the excluded quotations change
 const N_FREQUENT = 100;           // the number of frequent quotations in the list (the user can change it)
 const MAX_FREQUENT = 2000;        // the largest number of frequent quotations in the list
 var frequentAll = [];             // all quotations, sorted by frequency (frequentList is the start of it)
+var frequentCollapsed = false;    // true: the card with the list of frequent quotations is minimized
 var normTokens = [];              // token index in the Qurʾān: the normalised word (for the search)
 var search = null;                // the search (see applySearch and buildSearch): null if there is no search term
 var ayaWords = new Object();      // sura.aya: number of words of the verse

@@ -84,6 +84,11 @@
         .radio-toolbar input:disabled + label { opacity: 0.5; cursor: not-allowed; background: #f3f3f3; }
         .frequent-panel { margin-top: 14px; border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; background: #fafbfc; }
         .frequent-panel p { margin: 4px 0; font-size: 14px; }
+        .frequent-details > summary { cursor: pointer; font-size: 15px; }
+        .frequent-details > summary::marker { color: var(--accent); }
+        .frequent-details:not([open]) > summary { margin-bottom: 0; }
+        .frequent-details[open] > summary { margin-bottom: 8px; }
+        .frequent-note { color: #a05a00; font-size: 14px; margin-left: 12px; }
         .frequent-panel button { margin-right: 8px; padding: 3px 12px; border: 1px solid var(--accent); border-radius: 4px; background: white; color: var(--accent); cursor: pointer; }
         .frequent-panel button:disabled { opacity: 0.4; cursor: not-allowed; }
         .frequent-list { max-height: 260px; overflow-y: auto; font-size: 18px; }
