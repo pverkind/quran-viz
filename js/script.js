@@ -225,6 +225,13 @@ d3.json("resources/@genres.json").then(genres => {
         genreNames[letter] = genres[letter].label.replace(/^\[.+?\]\s*/, "").replace(/\s*\(.*\)\s*$/, "");
     }
     d3.select("#compareGenre").property("disabled", false);
+    // the names of the genres (for a touch screen, where the tooltips of the letters cannot be seen): see #genreLegend in index.html
+    const legend = d3.select("#genreLegend");
+    for (const letter of genreOrder) {
+        const item = legend.append("span");
+        item.append("b").text(letter);
+        item.append("span").text(` ${genreName(letter)}`);
+    }
 }).catch(() => console.warn("resources/@genres.json was not found: no genre filter."));
 
 /* Whether the words that an ellipsis only indicates (not cited in the text) are left out of the counts */
@@ -619,6 +626,18 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
     const height = heatMap ? (comparing ? 400 : 70)           // (a heat map with one row is not high)
                            : (comparing ? centuries.length * (panelHeight + panelGap) - panelGap : 400);
     const margin = { top: heatMap ? 20 : 10, right: 20, bottom: 50, left: heatMap ? (compareByGenre ? 150 : 40) : 60 };   // (a heat map by genre has the names of the genres)   // (the bars have long numbers on the y axis)
+
+    // the graph must fit in the page: on a phone it is narrower than the usual 400 or 800 pixels
+    // (on a wider screen the size of the graph does not change):
+    const maxSvgWidth = document.getElementById("page").clientWidth - 30;   // (30: the padding and the border of the card)
+    const compact = maxSvgWidth < width + margin.left + margin.right;
+    if (compact) {
+        margin.left = heatMap ? (compareByGenre ? 100 : 30) : 46;
+        margin.right = 12;
+        width = Math.max(180, maxSvgWidth - margin.left - margin.right);
+    }
+    // a touch screen (no mouse): the bars are selected by touching the graph (see the end of this function)
+    const touchMode = isTouchMode();
     
     // build the plot's canvas:
     const root = d3.select(container)
@@ -692,7 +711,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
             .range([0, width]);
 
         // make sure X axis ticks are only integers:
-        const xAxisTicks = x.ticks()
+        const xAxisTicks = x.ticks(compact ? Math.max(2, Math.floor(width / 70)) : 10)   // (fewer ticks on a small screen)
             .filter(tick => Number.isInteger(tick));
         svg.append("g")
             .attr("transform", `translate(0,${height})`)
@@ -706,7 +725,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
                 .domain([0, d3.max(formattedData, d => d[yVar])])//.nice()
                 .range([height, 0]);
             svg.append("g")
-                .call(d3.axisLeft(y));
+                .call(d3.axisLeft(y).tickFormat(compact && !scaled ? d3.format("~s") : null));   // (short numbers on a small screen: 1.2M)
 
             // the vertical lines of the lollipops:
             svg.selectAll("myline")
@@ -793,11 +812,16 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         const xs = d3.scaleLinear().domain([pos0 - 0.5, pos0 - 0.5 + nBins * binSize]).range([0, width]);
         const yb = d3.scaleBand().domain(centuries).range([0, height]);
         svg.append("g").attr("transform", `translate(0,${height})`)
-            .call(d3.axisBottom(xs).tickValues(xs.ticks().filter(Number.isInteger)).tickFormat(d3.format("d")));
+            .call(d3.axisBottom(xs).tickValues(xs.ticks(compact ? Math.max(2, Math.floor(width / 70)) : 10).filter(Number.isInteger)).tickFormat(d3.format("d")));
         if (comparing) {
-            svg.append("g").call(d3.axisLeft(yb).tickFormat(compareByGenre ? genreName : (k => k)));
-            svg.append("text").attr("transform", "rotate(-90)").attr("x", -height / 2).attr("y", compareByGenre ? -margin.left + 12 : -30)
-                .attr("text-anchor", "middle").attr("font-size", 11).attr("fill", "#555").text(compareByGenre ? "genre" : "century");
+            const yAxisGroup = svg.append("g").call(d3.axisLeft(yb).tickFormat(compareByGenre ? genreName : (k => k)));
+            if (compact) {
+                yAxisGroup.attr("font-size", 9);   // (the names of the genres are long)
+            }
+            if (!(compact && compareByGenre)) {   // (on a small screen the names of the genres say it already)
+                svg.append("text").attr("transform", "rotate(-90)").attr("x", -height / 2).attr("y", compareByGenre ? -margin.left + 12 : -30)
+                    .attr("text-anchor", "middle").attr("font-size", 11).attr("fill", "#555").text(compareByGenre ? "genre" : "century");
+            }
         }
 
         const label = d => {
@@ -976,6 +1000,65 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
                 .on("click", onClick);
     }
 
+    // On a touch screen: touch a bar to select it, or touch the graph and move the finger along it to go through the bars
+    // (the nearest bar is shown), and lift the finger to select the bar (like a click on the bar).
+    // The page can still be scrolled up and down (touch-action: pan-y).
+    if (touchMode) {
+        svg.selectAll(".hitcol, .hitline, .dot").style("pointer-events", "none");
+        root.style("touch-action", "pan-y");
+        // (the bars of each panel, from left to right; a heat map has no bars)
+        const sortedBars = heat ? new Map() : new Map(Array.from(d3.group(barData, d => d.panel || 0),
+            ([panel, bars]) => [panel, bars.slice().sort((a, b) => x(a[xVar]) - x(b[xVar]))]));
+        const columns = heat ? svg.selectAll(".hitcol").data() : [];
+        // the bar (or column of the heat map) that is nearest to a point (coordinates in the graph):
+        const nearest = ([px, py]) => {
+            if (heat) {
+                return columns.reduce((best, c) => (!best || Math.abs((c.colId + 0.5) * columnWidth - px) < Math.abs((best.colId + 0.5) * columnWidth - px)) ? c : best, null);
+            }
+            const panel = comparing ? Math.max(0, Math.min(centuries.length - 1, Math.floor(py / (panelHeight + panelGap)))) : 0;
+            const bars = sortedBars.get(panel) || [];
+            if (bars.length === 0) {
+                return null;
+            }
+            const i = d3.bisector(b => x(b[xVar])).left(bars, px);
+            const before = bars[Math.max(0, i - 1)];
+            const after = bars[Math.min(bars.length - 1, i)];
+            return Math.abs(x(before[xVar]) - px) <= Math.abs(x(after[xVar]) - px) ? before : after;
+        };
+        const pointOf = event => d3.pointer(event, svg.node());
+        let start = null;      // where the finger touched the graph
+        let moved = false;     // the finger has moved along the graph: the bars are shown while it moves
+        let current = null;
+        root.on("pointerdown.scrub", event => {
+            if (event.pointerType === "mouse") { return; }
+            start = pointOf(event);
+            moved = false;
+            current = null;
+        });
+        root.on("pointermove.scrub", event => {
+            if (!start || event.pointerType === "mouse") { return; }
+            const point = pointOf(event);
+            if (!moved && Math.abs(point[0] - start[0]) <= 6) { return; }
+            moved = true;
+            const d = nearest(point);
+            if (d && d !== current) {
+                current = d;
+                hoverOverBar(d);
+            }
+        });
+        root.on("pointerup.scrub", event => {
+            if (!start || event.pointerType === "mouse") { return; }
+            start = null;
+            const d = nearest(pointOf(event));
+            if (d) {
+                hint.style("display", "none");
+                setLocked(false);
+                onClick({stopPropagation() {}}, d);
+            }
+        });
+        root.on("pointercancel.scrub", () => { start = null; });
+    }
+
     // the sura or verse that was selected before the graph was drawn again stays highlighted:
     const selected = isSuraPlot ? highlightedSura : highlightedVerse;
     if (selected !== null) {
@@ -1014,6 +1097,51 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
 
     // draw the hint on top of the lines and dots:
     hint.raise();
+
+    if (container === "#scatter1") {
+        updateContentWidth();
+    }
+}
+
+/* Whether the screen is a touch screen (the main pointer is a finger: no mouse over the bars), or the address has ?touch=1 (to try it out) */
+function isTouchMode() {
+    return new URLSearchParams(location.search).get("touch") === "1" || window.matchMedia("(pointer: coarse)").matches;
+}
+
+// the graphs are drawn again when the width of the window changes (a phone that is turned, a window that is made smaller or larger),
+// but not if the window is wider than the widest graph (the graphs do not change then):
+const WIDEST_GRAPH_PAGE = 940;
+var lastPageWidth = Math.min(document.documentElement.clientWidth, WIDEST_GRAPH_PAGE);
+var resizeTimer = null;
+window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+        const width = Math.min(document.documentElement.clientWidth, WIDEST_GRAPH_PAGE);
+        if (width !== lastPageWidth) {
+            lastPageWidth = width;
+            if (!tableVizBtn.checked && document.querySelector("#scatter1 svg")) {
+                updateVisuals();
+            }
+        }
+    }, 250);
+});
+
+/* The page (and so the cards below the graphs: the filters, the verse and the tables) is as wide as the graphs, and centered:
+   in the sura-level view the two graphs and the space between them (the second graph is shown when the mouse is over a sura),
+   in the verse-level view the graph of all verses; in the table view the page has its maximum width.
+   (The width is in the css variable --content-width: see #page in index.html.) */
+function updateContentWidth() {
+    const card = document.getElementById("scatter1");
+    let width = null;
+    if (!tableVizBtn.checked && card.offsetWidth) {
+        const gap = parseFloat(getComputedStyle(document.getElementById("graphs")).columnGap) || 16;
+        width = suraVizBtn.checked ? 2 * card.offsetWidth + gap : card.offsetWidth;
+    }
+    if (width) {
+        document.documentElement.style.setProperty("--content-width", `${Math.ceil(width)}px`);
+    } else {
+        document.documentElement.style.removeProperty("--content-width");
+    }
 }
 
 /* In the graph of all verses: the lines of the verses of the selected sura (see locationSura) are red */
@@ -1204,10 +1332,11 @@ function renderQuotationTable(quotations, caption, verseHtml, textHtml){
         return [verseHtml(q), textHtml ? textHtml(q) : quotationTextHtml(ngram.start, ngram.end), q.count];
     });
     // (the table is right to left: from the right, the columns are the verse, the quotation and the frequency)
-    let table = '<table dir="rtl"><tr><th>Verse</th><th>Quoted Quran text</th><th>citations</th></tr>';
+    let table = '<table class="stack" dir="rtl"><tr><th>Verse</th><th>Quoted Quran text</th><th>citations</th></tr>';
+    const labels = ["verse", "", "citations"];   // (for the layout on a narrow screen)
     top.forEach(arr => {
         table += "<tr>";
-        arr.forEach((el, i) => table += `<td${i === 1 ? ' class="arabic"' : ""}>${el}</td>`);   // (the second column is the quotation)
+        arr.forEach((el, i) => table += `<td${i === 1 ? ' class="arabic"' : ""} data-label="${labels[i]}">${el}</td>`);   // (the second column is the quotation)
         table += "</tr>";
     });
     table += "</table>";
@@ -1250,7 +1379,7 @@ function showQuotationLevelTable(merged) {
     const selection = ++selectionCounter;
     const top = merged.slice(0, MAX_TABLE_QUOTATIONS);
     d3.select("#table").html('<div id="quotationLevel" dir="ltr"><p class="tableCaption"></p>' +
-        '<table dir="rtl"><tr><th>Verse</th><th>Quoted Quran text</th><th>citations</th><th>texts</th></tr></table>' +
+        '<table class="stack" dir="rtl"><tr><th>Verse</th><th>Quoted Quran text</th><th>citations</th><th>texts</th></tr></table>' +
         '<p class="tableMore"></p></div>');
     const table = d3.select("#quotationLevel table");
     let shown = 0;
@@ -1300,10 +1429,10 @@ function showQuotationLevelTable(merged) {
             const q = top[i];
             const ngram = parseQuotationKey(q.key, qTokenIndexD);
             const row = table.append("tr").attr("class", "quotationRow").attr("data-i", i).style("cursor", "pointer");
-            row.append("td").html(getAllSuras(q.key));
+            row.append("td").attr("data-label", "verse").html(getAllSuras(q.key));
             row.append("td").attr("class", "arabic").html(quotationTextHtml(ngram.start, ngram.end));
-            row.append("td").attr("class", "nCitations").text(q.count);
-            row.append("td").attr("class", "nTexts").text("...");
+            row.append("td").attr("class", "nCitations").attr("data-label", "citations").text(q.count);
+            row.append("td").attr("class", "nTexts").attr("data-label", "texts").text("...");
             observer.observe(row.node());
         }
         shown = to;
@@ -1388,6 +1517,7 @@ function showQuotationsOf(type, id){
 function buildTableViz(){
     removeAllGraphs()
     setLocationSelects("", "");
+    updateContentWidth();      // (the table is as wide as the page)
     // (the table needs the repeated ngrams to merge the same quotation at different locations)
     Promise.resolve(repeatedNgramsReady).then(() => loadNgramsAndBuildTable());
 }
@@ -1791,11 +1921,11 @@ function showQuotationTable(suraAya, rows, word, target) {
     let html = `<p>${plural(quotations.length, "different quotation", "different quotations")} of verse ${suraAya}${what} ` +
                `cited ${plural(covering.length, "time", "times")} in ${plural(nTexts, "text", "texts")} ` +
                `(words in grey are in the neighbouring verses; click on a quotation to see the texts in which it is cited):</p>`;
-    html += '<table dir="rtl"><tr><th>Quoted Quran text</th><th>citations</th><th>texts</th></tr>';
+    html += '<table class="stack" dir="rtl"><tr><th>Quoted Quran text</th><th>citations</th><th>texts</th></tr>';
     quotations.slice(0, word === null ? 300 : undefined).forEach((q, i) => {
         const selectedToken = word === null ? null : quranRanges.verses[suraAya][0] + word - 1;
         html += `<tr class="quotationRow" data-i="${i}" style="cursor: pointer">` +
-                `<td class="arabic">${quotationHtml(suraAya, q, selectedToken)}</td><td>${q.count}</td><td>${q.nTexts}</td></tr>`;
+                `<td class="arabic">${quotationHtml(suraAya, q, selectedToken)}</td><td data-label="citations">${q.count}</td><td data-label="texts">${q.nTexts}</td></tr>`;
     });
     html += '</table>';
     d3.select(target).html(html);
@@ -1940,7 +2070,7 @@ function showCitationContext(textUri, citation, q, element, nWords = CONTEXT_WOR
             return;
         }
         const paragraph = formatContextHtml;   // (headings, page numbers and line breaks)
-        let html = `<div dir="rtl" class="arabic" style="font-size: 22px; line-height: 1.8">${paragraph(context.before)}` +
+        let html = `<div dir="rtl" class="arabic citation-context">${paragraph(context.before)}` +
                    `<mark>${paragraph(context.quote)}</mark>${paragraph(context.after)}</div>`;
         if (!context.matchesQuran) {
             html += '<p dir="ltr" style="color: #a00">Warning: the words of the Qurʾān are not (all) in the highlighted words. ' +
@@ -1989,10 +2119,10 @@ function showTextsOfQuotation(suraAya, rows, q, div) {
         const filters = describeActiveFilters();
         let html = `<p>Cited ${q.count} ${q.count === 1 ? "time" : "times"} in ${texts.length} ${texts.length === 1 ? "text" : "texts"}` +
                    `${filters ? ` (filters: ${filters})` : ""}:</p>`;
-        html += '<table dir="ltr"><tr><th>year (AH)</th><th>text</th><th>citations</th></tr>';
+        html += '<table class="stack" dir="ltr"><tr><th>year (AH)</th><th>text</th><th>citations</th></tr>';
         texts.forEach(t => {
             html += `<tr class="textRow" data-text="${t.textId}" style="cursor: pointer" title="Click to see the citations in their context">` +
-                    `<td>${t.year}</td><td>${textIds[t.textId] || ("text " + t.textId)}</td><td>${t.count}</td></tr>`;
+                    `<td data-label="year (AH)">${t.year}</td><td class="textName">${textIds[t.textId] || ("text " + t.textId)}</td><td data-label="citations">${t.count}</td></tr>`;
         });
         html += "</table>";
         div.html(html);

@@ -29,7 +29,8 @@
             font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
             line-height: 1.4;
         }
-        #page { max-width: 1250px; margin: 0 auto; padding-bottom: 20px; }
+        /* the page is as wide as the graphs, and centered (the width of the graphs: see updateContentWidth): */
+        #page { max-width: max(700px, min(1250px, var(--content-width, 1250px))); margin: 0 auto; padding-bottom: 20px; }
         header { padding: 18px 0 10px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
         h1 { font-size: 26px; margin: 0; }
         .intro { margin: 0 0 14px; color: #555; font-size: 15px; }
@@ -150,8 +151,12 @@
         #resetFiltersBtn:hover:not(:disabled) { background: var(--accent-light); }
         #resetFiltersBtn:disabled { opacity: 0.4; cursor: not-allowed; }
 
+        /* the names of the genres (only on a phone or tablet: on a computer, they are in the tooltips of the letters) */
+        .genre-legend { display: none; grid-column: 1 / -1; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: #555; }
+
         /* the verse (and its heat map) and the tables */
         #ayaTextDiv { font-size: 26px; line-height: 2; }
+        .citation-context { font-size: 22px; line-height: 1.8; }   /* (a citation in its context) */
         /* the Arabic texts: the verses, the quotations and the context of the citations (not the English text) */
         #ayaTextDiv p:not([dir="ltr"]), .arabic, #searchInput { font-family: var(--arabic-font); }
         #ayaTextDiv p, #table p { margin: 6px 0; }
@@ -198,6 +203,42 @@
         .more:hover .popup { display: block; }
         footer { color: #777; font-size: 14px; padding-top: 6px; }
         footer a { color: var(--accent); }
+
+        /* a small screen (a phone) */
+        @media (max-width: 700px) {
+            body { padding: 0 10px; }
+            #page { max-width: none; }
+            .card { padding: 8px 8px; }
+            h1 { font-size: 22px; }
+            .toolbars { gap: 10px 14px; }
+            .graph-controls { flex-wrap: wrap; row-gap: 6px; }
+            .filter-grid { grid-template-columns: 1fr; }
+            /* the tables: the quotation at the top, with the numbers below it (instead of a table with columns) */
+            table.stack, table.stack tbody { display: block; }
+            table.stack tr:first-child:has(th) { display: none; }
+            table.stack tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 0 6px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+            table.stack td { border: none; padding: 2px 6px; background: transparent !important; }
+            table.stack td.arabic { grid-column: 1 / -1; order: -1; }
+            table.stack td.textName { grid-column: 1 / -1; order: -1; word-break: break-all; font-size: 14px; }
+            table.stack td[data-label]:not([data-label=""])::before { content: attr(data-label); display: block; font-size: 11px; color: #777; }
+            table.stack tr.textsRow, table.stack tr.citationsRow { display: block; padding: 0; }
+            #table { font-size: 18px; }
+            /* smaller Arabic text on a phone: the verse (heat map) and the citation in its context */
+            #ayaTextDiv { font-size: 21px; line-height: 1.9; }
+            .citation-context { font-size: 18px; line-height: 1.8; }
+        }
+        /* a touch screen or a small screen: larger buttons */
+        @media (pointer: coarse), (max-width: 700px) {
+            .genre-legend { display: flex; }
+            .radio-toolbar label { padding: 11px 16px; font-size: 16px; }
+            #genreToggle label { padding: 10px 13px; }
+            button, select { min-height: 40px; font-size: 16px; }
+            .graph-controls button { min-width: 44px; font-size: 18px; }
+            .graph-controls select { max-width: 48vw; }
+            .filter input[type="text"], .frequent-panel input[type="number"] { font-size: 16px; padding: 7px 6px; }
+            .frequent-list input { transform: scale(1.7); margin: 0 8px; }
+            summary { padding: 6px 0; }
+        }
     </style>
 </head>
 <body>
@@ -239,39 +280,39 @@
         <div class="filter">
             <span class="filter-label">Sura:</span>
             <span>from</span>
-            <input type="text" id="suraInputMin" min="1" max="114" value="1">
+            <input type="text" id="suraInputMin" inputmode="numeric" min="1" max="114" value="1">
             <span>to</span>
-            <input type="text" id="suraInputMax" min="1" max="114" value="114">
+            <input type="text" id="suraInputMax" inputmode="numeric" min="1" max="114" value="114">
         </div>
         <div class="filter">
             <span class="filter-label">Aya:</span>
             <span>from</span>
-            <input type="text" id="ayaInputMin" min="1" max="286" value="1">
+            <input type="text" id="ayaInputMin" inputmode="numeric" min="1" max="286" value="1">
             <span>to</span>
-            <input type="text" id="ayaInputMax" min="1" max="286" value="286">
+            <input type="text" id="ayaInputMax" inputmode="numeric" min="1" max="286" value="286">
         </div>
         <div class="filter" title="Length of the whole quotation in words. This filter applies to the quotation tables and the heat map, not to the bar graphs">
             <span class="filter-label greyed">Quotation length:</span>
             <span class="greyed">from</span>
-            <input type="text" id="lenInputMin" min="1" max="300" value="1">
+            <input type="text" id="lenInputMin" inputmode="numeric" min="1" max="300" value="1">
             <span class="greyed">to</span>
-            <input type="text" id="lenInputMax" min="1" max="300" value="300">
+            <input type="text" id="lenInputMax" inputmode="numeric" min="1" max="300" value="300">
         </div>
     </div>
     <div class="filter-grid">
         <div class="filter">
             <span class="filter-label">Century:</span>
             <span>from</span>
-            <input type="text" id="centuryInputMin" min="1" max="15" value="1">
+            <input type="text" id="centuryInputMin" inputmode="numeric" min="1" max="15" value="1">
             <span>to</span>
-            <input type="text" id="centuryInputMax" min="1" max="15" value="15">
+            <input type="text" id="centuryInputMax" inputmode="numeric" min="1" max="15" value="15">
         </div>
         <div class="filter">
             <span class="filter-label">Year (AH):</span>
             <span>from</span>
-            <input type="text" id="yearInputMin" min="1" max="1450" value="1">
+            <input type="text" id="yearInputMin" inputmode="numeric" min="1" max="1450" value="1">
             <span>to</span>
-            <input type="text" id="yearInputMax" min="1" max="1450" value="1450">
+            <input type="text" id="yearInputMax" inputmode="numeric" min="1" max="1450" value="1450">
         </div>
         <div class="filter" title="Search a word or phrase in the Qurʾān (without vowels; a part of a word is found too): the graphs and tables show only the quotations that contain it">
             <span class="filter-label">Search:</span>
@@ -283,6 +324,7 @@
         <div class="radio-toolbar" id="genreToggle" style="display: none" title="Only the citations in texts of the selected genres (all genres are selected at the start; click a genre to unselect it; a text can have more than one genre). Experimental genre classification by Maxim Romanov. NA: no genre defined">
             <span class="toolbar-label">Genre:</span>
         </div>
+        <div id="genreLegend" class="genre-legend" aria-label="The genres"></div>
         <div class="radio-toolbar" id="frequentToggle" title="Exclude the most frequently cited quotations (for example the basmala) from the graphs and tables: a list of them is shown, in which you can choose which ones to exclude">
             <span class="toolbar-label">Frequent quotations:</span>
             <input type="radio" id="includeFrequentBtn" name="frequent" value="include" checked>
