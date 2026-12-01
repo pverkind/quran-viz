@@ -84,13 +84,22 @@ function resetFilters(){
     document.getElementById("yearInputMin").value = 1;
     document.getElementById("yearInputMax").value = 1450;
     document.getElementById("suraInputMin").value = 1;
-    document.getElementById("suraInputMax").value = 144;
+    document.getElementById("suraInputMax").value = 114;
     document.getElementById("ayaInputMin").value = 1;
     document.getElementById("ayaInputMax").value = 286;
     document.getElementById("lenInputMin").value = 1;
     document.getElementById("lenInputMax").value = 300;
     document.getElementById("searchInput").value = "";
     setAllGenres(true);
+    // (the other settings that are listed with the active filters:)
+    document.getElementById("includeEllipsisBtn").checked = true;
+    if (document.getElementById("excludeFrequentBtn").checked) {
+        document.getElementById("includeFrequentBtn").checked = true;
+        d3.select("#frequentPanel").style("display", "none");
+        d3.select("#frequentStatus").text("");
+        excluded = new Set();
+        excludedVersion++;
+    }
 
     applySearch()   // (draws the graphs again)
 }
@@ -290,6 +299,7 @@ function setLoading(message) {
 
 /* The user has changed the first location / all locations, or the search term: get the data and draw the graphs */
 function updateData() {
+    showActiveFilters();
     const allLocations = document.getElementById("allLocationsBtn").checked;
     const status = {text: setLoading};
     const key = dataKey(allLocations);
@@ -417,6 +427,7 @@ function applySearch() {
 }
 
 function updateVisuals() {
+    showActiveFilters();
     // the verse (or its heat map, and the selected word) that is shown stays visible, with the new filters:
     const keep = {
         html: d3.select("#ayaTextDiv").html(),
@@ -1329,7 +1340,7 @@ function addLocationControls(container, kind, sura) {
     const step = (cls, label, title, onClick) => box.append("button").attr("type", "button").attr("class", cls)
         .attr("title", title).html(label).on("click", onClick);
     if (kind !== "aya") {
-        box.append("span").text("Sura:");
+        box.append("span").text("Select a sura:");
         step("suraPrev", "&lt;", "Previous sura", () => goToSura(+locationSura - 1));
         box.append("select").attr("class", "suraSelect").attr("title", "Select a sura: the same as a click on its bar")
             .on("change", function() {
@@ -1341,7 +1352,7 @@ function addLocationControls(container, kind, sura) {
     }
     if (kind !== "sura") {
         if (kind === "verses") { box.append("span").attr("class", "gap"); }
-        box.append("span").text("Aya:");
+        box.append("span").text("Select an aya:");
         step("ayaPrev", "&lt;", "Previous verse", () => goToVerse(neighbourVerse(box, -1)));
         box.append("select").attr("class", "ayaSelect").attr("title", "Select a verse: the same as a click on its bar")
             .on("change", function() {
@@ -1550,13 +1561,57 @@ function describeActiveFilters() {
         }
     }
     if (activeGenres()) {
-        parts.push(genreChoice.size ? `genre ${Array.from(genreChoice).join(" or ")}` : "no genre");
+        // (if most genres are selected: the genres that are not)
+        const unselected = genreOrder.filter(g => !genreChoice.has(g));
+        parts.push(genreChoice.size === 0 ? "no genre"
+            : unselected.length < genreChoice.size ? `all genres except ${unselected.join(", ")}`
+            : `genre ${Array.from(genreChoice).join(" or ")}`);
     }
     if (search) {
         parts.push(`search "${document.getElementById("searchInput").value.trim()}"`);
     }
     return parts.join(", ");
 }
+
+/* The filters and settings that are not at their default value, as text (for the heading of the collapsed card):
+   the filters of describeActiveFilters, the sura and aya filters, the excluded frequent quotations and the implied words */
+function describeActiveSettings() {
+    const parts = [];
+    const range = (id, before) => {
+        const min = document.getElementById(`${id}InputMin`);
+        const max = document.getElementById(`${id}InputMax`);
+        if (min.value !== min.defaultValue || max.value !== max.defaultValue) {
+            parts.push(`${before} ${min.value}-${max.value}`);
+        }
+    };
+    range("sura", "sura");
+    range("aya", "aya");
+    const others = describeActiveFilters();
+    if (others) {
+        parts.push(others);
+    }
+    if (excluded.size) {
+        parts.push(`${excluded.size} frequent quotations excluded`);
+    }
+    if (ignoreImplicit()) {
+        parts.push("implied words ignored");
+    }
+    return parts.join(", ");
+}
+
+/* Show the active filters next to the heading of the card with the filters (it is only visible if the card is collapsed) */
+function showActiveFilters() {
+    const text = describeActiveSettings();
+    d3.select("#activeFiltersText").text(text ? `(active: ${text})` : "");
+    d3.select("#resetActiveBtn").style("display", text ? null : "none");
+}
+
+// the button next to the active filters (in the heading of the collapsed card) resets them, without expanding the card:
+d3.select("#resetActiveBtn").on("click", event => {
+    event.preventDefault();      // (a click in the heading would otherwise open or close the card)
+    event.stopPropagation();
+    resetFilters();
+});
 
 // the number of words that are shown before and after a citation:
 const CONTEXT_WORDS = 40;

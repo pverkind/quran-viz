@@ -94,7 +94,14 @@
         .radio-toolbar input[type="radio"]:focus-visible + label, .radio-toolbar input[type="checkbox"]:focus-visible + label { outline: 2px solid #000; outline-offset: 2px; }
 
         /* the filters */
-        #controls h2 { font-size: 17px; margin: 4px 0 10px; }
+        #controls h2 { font-size: 17px; margin: 4px 0 10px; display: inline; }
+        #controls > summary { cursor: pointer; margin-bottom: 10px; }   /* (the filters and settings are hidden until the user clicks on it) */
+        #controls:not([open]) > summary { margin-bottom: 0; }
+        #activeFilters { font-size: 14px; color: #555; margin-left: 8px; }
+        #resetActiveBtn { font-size: 13px; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 4px; background: white; color: var(--accent); cursor: pointer; margin-left: 4px; }
+        #resetActiveBtn:hover { background: var(--accent-light); }
+        #controls[open] #activeFilters { display: none; }   /* (the filters are visible when the card is open) */
+        #controls > summary::marker { color: var(--accent); }
         .filter-grid {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -213,8 +220,8 @@
     <div id="scatter1" class="scatterplot card"></div>
     <div id="scatter2" class="scatterplot card"></div>
 </div>
-<div id="controls" class="card">
-    <h2>Filters and Settings</h2>
+<details id="controls" class="card">
+    <summary title="Click to show or hide the filters and settings"><h2>Filters and Settings</h2> <span id="activeFilters"><span id="activeFiltersText"></span> <button type="button" id="resetActiveBtn" title="Reset all filters" style="display: none">reset</button></span></summary>
     <div class="filter-grid">
         <div class="filter">
             <span class="filter-label">Sura:</span>
@@ -317,7 +324,7 @@
         </div>
     </div>
     <div id="frequentPanel" class="frequent-panel" style="display: none"></div>
-</div>
+</details>
 
 <div id="ayaTextDiv" class="card" dir="rtl"></div>
 <div id="table" class="card"></div>
