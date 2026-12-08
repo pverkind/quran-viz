@@ -124,6 +124,10 @@ function resetFilters(){
         excluded = new Set();
         excludedVersion++;
     }
+    // the list of frequent quotations: the default number and choice, the next time that it is shown
+    frequentList = null;
+    frequentChoice = new Set();
+    frequentCollapsed = false;
 
     applySearch()   // (draws the graphs again)
 }
@@ -135,10 +139,6 @@ function resetAll() {
     document.getElementById("compareGenre").checked = false;
     document.getElementById("absoluteBtn").checked = true;
     document.getElementById("allLocationsBtn").checked = true;
-    // the list of frequent quotations: the default number and choice, the next time that it is shown
-    frequentList = [];
-    frequentChoice = new Set();
-    frequentCollapsed = false;
     resetFilters();   // (draws the graphs again)
 }
 
