@@ -2333,8 +2333,9 @@ function loadMilestoneBorders() {
    textUri: the version URI of the text; citation: {start, end}, the first and the last token of the citation in the text;
    q: the quotation (qstart and qend: its words in the Qurʾān, used to check that the right words are shown)
    nWords: the number of words to show before and after the citation (the button "more context" adds CONTEXT_WORDS)
-   moreHost: the element (next to the link "show in context") that gets the button "more context" */
-function showCitationContext(textUri, citation, q, element, nWords = CONTEXT_WORDS, moreHost = element) {
+   moreHost: the element (next to the link "show in context") that gets the button "more context"
+   link (optional): the link "show in context": the page number is added to its text */
+function showCitationContext(textUri, citation, q, element, nWords = CONTEXT_WORDS, moreHost = element, link = null) {
     element.html("Loading the text...");
     if (moreHost !== element) {
         moreHost.html("");
@@ -2362,10 +2363,21 @@ function showCitationContext(textUri, citation, q, element, nWords = CONTEXT_WOR
                     'The text of the milestones may differ from the text that was analysed.</p>';
         }
         element.html(html);
+        if (link) {
+            loadMilestoneBorders()
+                .then(borders => loadPages(release, textId, context, citation.end, fetchMilestoneFile,
+                                           borders ? (borders.data[textId] || []) : undefined))
+                .then(pages => {
+                    const page = describePages(pages);
+                    if (page) {
+                        link.text(`${page} (${wordsLabel(citation)}): show in context`);
+                    }
+                });
+        }
         moreHost.append("button").attr("type", "button").attr("title", `show ${CONTEXT_WORDS} more words before and after the citation`)
             .style("font-size", "12px").style("padding", "1px 8px").text("more context")
             .style("margin-left", "10px")
-            .on("click", () => showCitationContext(textUri, citation, q, element, nWords + CONTEXT_WORDS, moreHost));
+            .on("click", () => showCitationContext(textUri, citation, q, element, nWords + CONTEXT_WORDS, moreHost, link));
     }).catch(error => {
         console.error(error);
         element.html("The text could not be loaded (click again to try again).");
@@ -2394,7 +2406,12 @@ function toggleEditionPopup(icon, textUri) {
     popup.style("width", `${width}px`)
         .style("left", `${window.scrollX + Math.max(8, Math.min(box.left, document.documentElement.clientWidth - width - 8))}px`)
         .style("top", `${window.scrollY + box.bottom + 4}px`);
-    showEdition(textUri, popup);
+    showEdition(textUri, popup.append("div"));
+    // the text on the KITAB website (the version URI without the extension of the file, for example .mARkdown):
+    const versionUri = textUri.replace(/\.(mARkdown|completed|inProgress)$/, "");
+    popup.append("div").append("a")
+        .attr("href", `https://kitab-project.org/explore/#/${release.replaceAll("_", ".")}/?search=${encodeURIComponent(versionUri)}`)
+        .attr("target", "_blank").attr("rel", "noopener").text("View on the KITAB website");
 }
 document.addEventListener("click", event => {
     if (!event.target.closest(".edition-popup, .edition-icon")) {
@@ -2454,6 +2471,11 @@ function showEdition(textUri, element) {
     });
 }
 
+/* The place of a citation in a text, as words: "words 12-15" */
+function wordsLabel(citation) {
+    return `words ${citation.start + 1}-${citation.end + 1}`;
+}
+
 /* Show the places in a text that cite a quotation, each with a link to its context, in the table cell */
 function showCitationsOfText(textUri, citations, q, cell) {
     if (!textUri) {
@@ -2465,10 +2487,10 @@ function showCitationsOfText(textUri, citations, q, cell) {
     citations.forEach(c => {
         const item = cell.append("div").style("margin-bottom", "8px");
         const link = item.append("a").attr("href", "#").style("cursor", "pointer")
-            .text(`words ${c.start + 1}-${c.end + 1}: show in context`);
+            .text(`${wordsLabel(c)}: show in context`);
         const more = item.append("span");   // (the button "more context" is next to the link)
         const context = item.append("div");
-        const show = () => showCitationContext(textUri, c, q, context, CONTEXT_WORDS, more);
+        const show = () => showCitationContext(textUri, c, q, context, CONTEXT_WORDS, more, link);
         link.on("click", event => {
             event.preventDefault();
             show();

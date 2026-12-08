@@ -536,7 +536,7 @@ const HEADING_SIZES = [1.5, 1.3, 1.15, 1.05];
    the page numbers (PageV01P119) are smaller and grey, the line breaks are kept */
 function formatContextHtml(text) {
     return text.split("\n").map(line => {
-        const html = escapeHtml(line).replace(/Page(Beg|End)?V(\d+)P(\d+)/g, (page, position, volume, number) =>
+        const html = escapeHtml(line).replace(/Page(Beg|End)?V(\d+)P(\d+)[AB]?/g, (page, position, volume, number) =>
             `<span title="${position === "Beg" ? "Beginning" : "End"} of Volume ${+volume} Page ${+number}" style="font-size: 0.6em; color: #999">${page}</span>`);
         const heading = /^\s*(\|+)\s*(.*)$/.exec(html);
         if (!heading) {
@@ -643,6 +643,33 @@ function milestonesAround(firstToken, lastToken, nBefore, nAfter, shifts) {
                   : [milestoneOfToken(from), milestoneOfToken(to)];
 }
 
+/* The page numbers of OpenITI texts (PageV01P119, PageV02P007A) are at the end of the page: the page of a word is
+   given by the first page number after it.
+   Returns the first page number in a text: {volume, page} (strings, without leading zeros), or null if there is none
+   (page 0 is used in texts without page numbers: it is not a page) */
+function firstPageNumber(text) {
+    const match = /PageV([^P\s]+)P(\d+[AB]?)/.exec(text);
+    if (!match || /^0+[AB]?$/.test(match[2])) {
+        return null;
+    }
+    const trim = number => number.replace(/^0+(?=\d)/, "");
+    return {volume: trim(match[1]), page: trim(match[2])};
+}
+
+/* The pages of a citation as text, for example "vol. 1, p. 119" ("" if they are not known)
+   pages: {start, end}: the page numbers of its first and its last word (see firstPageNumber) */
+function describePages(pages) {
+    const {start, end} = pages || {};
+    if (!start || !end) {
+        return "";
+    }
+    const volume = p => /^0+$/.test(p.volume) ? "" : `vol. ${p.volume}, `;
+    if (start.volume !== end.volume) {
+        return `${volume(start)}p. ${start.page} - ${volume(end)}p. ${end.page}`;
+    }
+    return volume(start) + (start.page === end.page ? `p. ${start.page}` : `pp. ${start.page}-${end.page}`);
+}
+
 /* The words of a citation, with some words before and after it, from the text of the milestones.
    milestones: Map: number of the milestone -> its text (it must have the milestones of the citation)
    firstToken, lastToken: the first and the last word of the citation (zero-based token index in the text)
@@ -696,7 +723,9 @@ function contextAround(milestones, firstToken, lastToken, nBefore, nAfter, quran
     return {before: cleanMilestoneText(text.slice(spans.get(from).start, quoteStart)),
             quote: cleanMilestoneText(text.slice(quoteStart, quoteEnd)),
             after: cleanMilestoneText(text.slice(quoteEnd, spans.get(to).end)),
-            quoteTokens, shift, matchesQuran: matches};
+            quoteTokens, shift, matchesQuran: matches,
+            // (null if the page number is not in these milestones: see loadCitationContext)
+            pages: {start: firstPageNumber(text.slice(quoteStart)), end: firstPageNumber(text.slice(quoteEnd))}};
 }
 
 /* Load the context of a citation (see contextAround) from the i.mech-20 repository.
@@ -716,6 +745,30 @@ async function loadCitationContext(release, textId, firstToken, lastToken, nBefo
     const milestones = new Map();
     files.forEach(file => file.forEach((text, ms) => milestones.set(ms, text)));
     return contextAround(milestones, firstToken, lastToken, nBefore, nAfter, quranWords, shifts);
+}
+
+const PAGE_SEARCH_FILES = 3;
+
+/* The page number is at the end of the page: if it is not in the milestones of the context of a citation, look for it
+   further in the text (in at most PAGE_SEARCH_FILES files, starting with the file of the citation).
+   Returns a promise of the pages of the citation: {start, end} (see contextAround); lastToken: the last word of the citation */
+async function loadPages(release, textId, context, lastToken, fetchText, shifts) {
+    const pages = {...context.pages};
+    let milestone = (shifts ? exactMilestoneOfToken(lastToken, shifts) : milestoneOfToken(lastToken)) + 1;
+    for (let n = 0; n < PAGE_SEARCH_FILES && !pages.end; n++) {
+        let file;
+        try {
+            file = parseMilestoneFile(await fetchText(milestoneFileUrl(release, textId, milestone)));
+        } catch (error) {
+            break;   // (the end of the text)
+        }
+        const lastOfFile = milestoneFileNumber(milestone);
+        for (; milestone <= lastOfFile && !pages.end; milestone++) {
+            pages.end = firstPageNumber(file.get(milestone) || "");
+            pages.start = pages.start || pages.end;
+        }
+    }
+    return pages;
 }
 
 /* The places in a text that cite a quotation of a verse (the same whole quotation): [{start, end}, ...]
@@ -783,6 +836,6 @@ if (typeof module !== "undefined" && module.exports) {
                       textKey, segmentOf, continuationSegments, resolveWholeQuotations,
                       quotationsAtWord, textsOfQuotation, countByVerse, parseImplicit, citedPieces, normaliseArabic, buildSearch, isExcludedQuotation,
                       textIdOfUri, milestoneOfToken, milestoneFileNumber, milestoneFileUrl, parseMilestoneFile,
-                      cleanMilestoneText, escapeHtml, formatContextHtml, alignCitation, contextAround, loadCitationContext, citationsOfText,
+                      cleanMilestoneText, escapeHtml, formatContextHtml, alignCitation, contextAround, loadCitationContext, loadPages, firstPageNumber, describePages, citationsOfText,
                       borderShift, milestoneStart, exactMilestoneOfToken};
 }
