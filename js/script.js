@@ -45,6 +45,15 @@ resetAllBtn.addEventListener("click", event => {
     event.stopPropagation();
     resetAll();
 });
+// a click on the title of the page goes back to the start: as "Reset all", but also the sura-level bar plot, with nothing selected
+document.getElementById("titleLink").addEventListener("click", event => {
+    event.preventDefault();
+    document.getElementById("suraVizBtn").checked = true;
+    document.getElementById("barPlotBtn").checked = true;
+    removeAllGraphs();             // (forgets the selected sura and verse and the table)
+    setLocationSelects("", "");
+    resetAll();                    // (draws the graphs again)
+});
 d3.selectAll('input[name="plotType"]').on("change", () => updateVisuals());
 // compare by century or by genre (one of them): by genre needs other counts (see computeQdata)
 d3.selectAll("#compareCentury, #compareGenre").on("change", function() {
