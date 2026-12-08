@@ -33,7 +33,7 @@ const allStatsFp = `${dataFolder}/@quran_data_stats_all_${release}.tsv`;
 
 // buttons:
 const resetBtn = document.getElementById("resetFiltersBtn");
-d3.select("#intro").text(`Explore verbatim citations of the Quran in the OpenITI corpus (release ${release.replaceAll("_", ".")}).`);
+d3.select("#intro").html(`Explore verbatim citations of the Quran in the <a href="https://openiti.org/projects/OpenITI%20Corpus.html" target="_blank" rel="noopener">OpenITI corpus</a> (release ${release.replaceAll("_", ".")}).`);
 resetBtn.addEventListener("click", event => {
     event.preventDefault();      // (the button is in the heading of the card: a click there would otherwise open or close the card)
     event.stopPropagation();
@@ -653,7 +653,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         hint.style("display", "none");
     });
 
-    // a pop-up (inside the graph) with a hint, shown when the mouse is over a dot:
+    // a tooltip (inside the graph), shown when the mouse is over a bar: the sura or verse of the bar
     const hint = svg.append("text")
         .attr("class", "hint")
         .attr("font-size", 12)
@@ -663,15 +663,23 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         // (a white outline, to be able to read the text on top of the lines of the graph:)
         .style("paint-order", "stroke")
         .style("stroke", "white")
-        .style("stroke-width", "4px")
-        .text("Click to show the heat map of the verse");
-    function showHint(cx, cy) {
-        // put the hint next to the dot, within the graph:
-        const left = cx > width - 230;
-        hint.attr("x", left ? cx - 8 : cx + 8)
-            .attr("y", cy < 25 ? cy + 20 : cy - 8)
-            .attr("text-anchor", left ? "end" : "start")
-            .style("display", null);
+        .style("stroke-width", "4px");
+    // withHint: a second line that says that a click shows the heat map of the verse
+    function showTooltip(d, withHint) {
+        const [cx, cy] = position(d);
+        const name = isSuraPlot ? `Sura ${d.sura}: ${SURA_NAMES[d.sura - 1]}`
+            : `${heat && columnWidthInVerses > 1 ? "Verses around" : "Verse"} ${d.sura_aya}`;
+        hint.text(null).style("display", null).attr("text-anchor", "start");
+        const lines = withHint ? [name, "Click to show the heat map of the verse"] : [name];
+        const spans = lines.map((line, i) => hint.append("tspan").attr("dy", i ? 15 : 0).text(line));
+        spans[0].attr("font-weight", "bold");
+        // put the tooltip next to the top of the bar, within the graph:
+        const textWidth = Math.max(...spans.map(span => span.node().getComputedTextLength()));
+        const x0 = Math.max(0, cx + 8 + textWidth > width ? cx - 8 - textWidth : cx + 8);
+        const y0 = cy < 15 * lines.length + 10 ? cy + 20 : cy - 8 - 15 * (lines.length - 1);
+        hint.attr("y", y0);
+        spans.forEach(span => span.attr("x", x0));
+        hint.attr("x", x0);
     }
     
     const isSuraPlot = (title === "Suras");
@@ -699,6 +707,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
     let position;           // [x, y] where the hint is shown: the top of a bar, or the top of a column of a heat map
     let binOf = null;       // heat map: the column of a position (sura number, verse number, running verse number)
     let columnWidth;        // heat map: the width of a column
+    let columnWidthInVerses = 1;   // heat map: the number of suras or verses in a column
 
     let barData = formattedData;     // the data of the bars (compare by century: the bars of each century)
     let yPos = d => y(d[yVar]);      // the y position of the top of a bar
@@ -775,6 +784,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         const binSize = Math.max(1, Math.ceil((pos1 - pos0 + 1) / width));
         const nBins = Math.floor((pos1 - pos0) / binSize) + 1;
         columnWidth = width / nBins;
+        columnWidthInVerses = binSize;
         binOf = pos => Math.floor((pos - pos0) / binSize);
         // (relative numbers: the number of words of the suras or verses of a column)
         const wordsOfColumn = b => d3.sum(d3.range(pos0 + b * binSize, Math.min(pos1, pos0 + (b + 1) * binSize - 1) + 1), wordsAt);
@@ -910,19 +920,24 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
 
     function onMouseOver(event, d) {
         if (isLocked()) {
-            return;   // a bar has been clicked: hovering is disabled until the user clicks in the graph
+            showTooltip(d, false);   // (a bar has been clicked: hovering does not change the selection, but the tooltip is shown)
+            return;
         }
         hoverOverBar(d);
     }
 
     function onClick(event, d) {
         event.stopPropagation();   // (a click elsewhere in the graph enables hovering again)
-        hint.style("display", "none");
-        if (isLocked()) {
-            // enable hovering again (and treat the click as the mouse entering this bar):
+        showTooltip(d, false);
+        if (isLocked() && (isSuraPlot ? highlightedSura === d.sura : highlightedVerse === d.sura_aya)) {
+            // a click on the selected bar deselects it (and enables hovering again):
             setLocked(false);
             hoverOverBar(d);
             return;
+        }
+        // (a click on another bar selects that bar; the verses of a newly selected sura can be hovered over)
+        if (isSuraPlot) {
+            heatmapLocked = false;
         }
         highlight(d);
         if (isSuraPlot) {
@@ -955,8 +970,8 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         } else {
             // show the text of the verse (the heat map is shown when the bar is clicked):
             showAya(d.sura_aya);
-            showHint(...position(d));
         }
+        showTooltip(d, title !== "Suras");
     }
 
     if (heat) {
