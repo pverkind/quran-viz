@@ -153,8 +153,11 @@
         #resetFiltersBtn:hover:not(:disabled), #resetAllBtn:hover:not(:disabled) { background: var(--accent-light); }
         #resetFiltersBtn:disabled, #resetAllBtn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-        /* the edition of a text, above its citations */
-        .edition { font-size: 13px; color: #555; }
+        /* the info icon after the URI of a text, and the pop-up with the edition of the text */
+        .edition-icon { width: 14px; height: 14px; min-height: 0; padding: 0; margin-left: 4px; border: 1px solid #bbb; border-radius: 50%; background: transparent; color: #999; font: italic 10px/12px Georgia, serif; vertical-align: middle; cursor: pointer; }
+        button.edition-icon { min-height: 0; font-size: 10px; }
+        .edition-icon:hover, .edition-icon:focus-visible { border-color: var(--accent); color: var(--accent); }
+        .edition-popup { position: absolute; z-index: 100; box-sizing: border-box; padding: 8px 12px; background: white; border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 
         /* the names of the genres (only on a phone or tablet: on a computer, they are in the tooltips of the letters) */
         .genre-legend { display: none; grid-column: 1 / -1; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: #555; }

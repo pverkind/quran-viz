@@ -197,6 +197,7 @@ function removeAllGraphs(){
     suraLocked = false;
     heatmapLocked = false;
     selectionCounter++;   // (ignore a table that is still loading)
+    closeEditionPopup();
     d3.select("#table div").remove();
 }
 
@@ -2375,6 +2376,37 @@ function showCitationContext(textUri, citation, q, element, nWords = CONTEXT_WOR
 const METADATA_API = "https://kitab-metadata-api.azurewebsites.net";
 var versionMetadata = new Map();   // url of the record of a version: promise of its data
 
+/* The pop-up with the edition of a text, below the info icon after its URI. A second click on the icon, a click
+   elsewhere or the Escape key closes it */
+function closeEditionPopup() {
+    d3.selectAll(".edition-popup").remove();
+}
+function toggleEditionPopup(icon, textUri) {
+    const open = document.querySelector(".edition-popup");
+    const wasOpen = !!open && d3.select(open).datum() === icon;
+    closeEditionPopup();
+    if (wasOpen) {
+        return;
+    }
+    const popup = d3.select("body").append("div").datum(icon).attr("class", "edition-popup").attr("dir", "ltr");
+    const box = icon.getBoundingClientRect();
+    const width = Math.min(320, document.documentElement.clientWidth - 16);
+    popup.style("width", `${width}px`)
+        .style("left", `${window.scrollX + Math.max(8, Math.min(box.left, document.documentElement.clientWidth - width - 8))}px`)
+        .style("top", `${window.scrollY + box.bottom + 4}px`);
+    showEdition(textUri, popup);
+}
+document.addEventListener("click", event => {
+    if (!event.target.closest(".edition-popup, .edition-icon")) {
+        closeEditionPopup();
+    }
+}, true);
+document.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+        closeEditionPopup();
+    }
+});
+
 /* Show the edition from which the text of a version comes (from the OpenITI metadata API) in an element (a d3 selection).
    textUri: the version URI, for example 0537AbuHafsNasafi.TaysirFiTafsir.Meshkat00057178-ara1 */
 function showEdition(textUri, element) {
@@ -2397,17 +2429,22 @@ function showEdition(textUri, element) {
     element.text("Edition: loading...");
     versionMetadata.get(url).then(data => {
         const edition = data.edition || {};
-        // (a field can have several versions of the same information, separated by " :: ": the first one is used)
-        const field = name => String(edition[name] || "").split(" :: ")[0].trim();
-        const editor = field("editor");
-        const parts = [editor && `ed. ${editor}`, field("publisher"), field("edition_place"), field("edition_date")].filter(Boolean);
-        element.text("Edition: ");
-        element.append("bdi").text(parts.join(", ") || field("ed_info") || "no information");
-        for (const [name, label] of [["pdf_url", "PDF"], ["worldcat_url", "WorldCat"]]) {
-            if (/^https?:/.test(field(name))) {
-                element.append("span").text(" · ");
-                link(element, field(name), label);
-            }
+        element.html("");
+        element.append("strong").text("Edition");
+        // (ed_info can have several versions of the information, separated by " :: ": each on its own line)
+        const lines = String(edition.ed_info || "").split(" :: ").map(line => line.trim()).filter(Boolean);
+        for (const line of lines.length ? lines : ["no information"]) {
+            element.append("div").attr("dir", "auto").text(line);
+        }
+        const links = [["pdf_url", "PDF"], ["worldcat_url", "WorldCat"]].filter(([name]) => /^https?:/.test(edition[name] || ""));
+        if (links.length) {
+            const row = element.append("div");
+            links.forEach(([name, label], i) => {
+                if (i) {
+                    row.append("span").text(" · ");
+                }
+                link(row, edition[name], label);
+            });
         }
     }).catch(error => {
         console.warn(error);
@@ -2424,7 +2461,6 @@ function showCitationsOfText(textUri, citations, q, cell) {
         return;
     }
     cell.html("");
-    showEdition(textUri, cell.append("p").attr("class", "edition"));
     cell.append("p").text(`${plural(citations.length, "place", "places")} in the text (words are counted from the start of the text):`);
     citations.forEach(c => {
         const item = cell.append("div").style("margin-bottom", "8px");
@@ -2446,18 +2482,29 @@ function showCitationsOfText(textUri, citations, q, cell) {
 /* Show the texts in which a quotation of a verse is cited (earliest first) in the table cell */
 function showTextsOfQuotation(suraAya, rows, q, div) {
     const texts = textsOfQuotation(rows, q.qstart, q.qend);
+    const genreOfText = new Map(rows.map(d => [d.text_id, d.genre_id]));
+    // the cell with the letters of the genres of a text (their names are in the tooltip)
+    const genreCell = textId => {
+        const genre = genreOfText.get(textId);
+        const letters = (genre && genre !== "NA") ? Array.from(genre) : [];
+        return `<td data-label="genre" title="${letters.map(genreName).join(", ")}">${letters.join(", ") || "-"}</td>`;
+    };
     div.html("<p>Loading...</p>");
     loadTextIds().then(textIds => {
         const filters = describeActiveFilters();
         let html = `<p>Cited ${q.count} ${q.count === 1 ? "time" : "times"} in ${texts.length} ${texts.length === 1 ? "text" : "texts"}` +
                    `${filters ? ` (filters: ${filters})` : ""}:</p>`;
-        html += '<table class="stack" dir="ltr"><tr><th>year (AH)</th><th>text</th><th>citations</th></tr>';
+        html += '<table class="stack" dir="ltr"><tr><th>year (AH)</th><th>text</th><th>genre</th><th>citations</th></tr>';
         texts.forEach(t => {
             html += `<tr class="textRow" data-text="${t.textId}" style="cursor: pointer" title="Click to see the citations in their context">` +
-                    `<td data-label="year (AH)">${t.year}</td><td class="textName">${textIds[t.textId] || ("text " + t.textId)}</td><td data-label="citations">${t.count}</td></tr>`;
+                    `<td data-label="year (AH)">${t.year}</td><td class="textName">${textIds[t.textId] ? `${textIds[t.textId]} <button type="button" class="edition-icon" title="Edition of this text" aria-label="Edition of this text">i</button>` : "text " + t.textId}</td>${genreCell(t.textId)}<td data-label="citations">${t.count}</td></tr>`;
         });
         html += "</table>";
         div.html(html);
+        div.selectAll(".edition-icon").on("click", function(event) {
+            event.stopPropagation();   // (not a click on the row)
+            toggleEditionPopup(this, textIds[this.closest("tr").dataset.text]);
+        });
         div.selectAll("tr.textRow").on("click", function() {
             // the citations are shown in a row right below the text; a second click on the text closes it:
             const wasOpen = this.nextElementSibling && this.nextElementSibling.classList.contains("citationsRow");
@@ -2470,7 +2517,7 @@ function showTextsOfQuotation(suraAya, rows, q, div) {
             const textId = this.dataset.text;
             const cell = d3.select(this.parentNode.insertBefore(document.createElement("tr"), this.nextSibling))
                 .attr("class", "citationsRow")
-                .append("td").attr("colspan", 3).attr("dir", "ltr");
+                .append("td").attr("colspan", 4).attr("dir", "ltr");
             showCitationsOfText(textIds[textId], citationsOfText(rows, q.qstart, q.qend, textId), q, cell);
         });
     }).catch(error => {
