@@ -2167,6 +2167,25 @@ function loadTextIds() {
     return textIdsPromise;
 }
 
+// the versions that are uncorrected OCR (the tag UNCORRECTED_OCR in the OpenITI metadata: see step2_post_process.py)
+const OCR_WARNING = "Uncorrected OCR text. Text quality may be low. This text is not meant for human readers";
+var uncorrectedOcrPromise;
+function loadUncorrectedOcr() {
+    if (!uncorrectedOcrPromise) {
+        uncorrectedOcrPromise = d3.json("resources/@uncorrected_ocr.json").then(uris => new Set(uris))
+            .catch(() => {
+                console.warn("resources/@uncorrected_ocr.json was not found: no warnings for uncorrected OCR.");
+                return new Set();
+            });
+    }
+    return uncorrectedOcrPromise;
+}
+
+/* The version URI without the extension of the file (for example .mARkdown) */
+function withoutExtension(textUri) {
+    return textUri.replace(/\.(mARkdown|completed|inProgress)$/, "");
+}
+
 /* The whole quotation (see quotationsAtWord) as html: the words that are not in the verse are grey,
    the word that the user has selected (its token index in the Qurʾān) is bold,
    the words of the search term are bold and italic */
@@ -2408,7 +2427,7 @@ function toggleEditionPopup(icon, textUri) {
         .style("top", `${window.scrollY + box.bottom + 4}px`);
     showEdition(textUri, popup.append("div"));
     // the text on the KITAB website (the version URI without the extension of the file, for example .mARkdown):
-    const versionUri = textUri.replace(/\.(mARkdown|completed|inProgress)$/, "");
+    const versionUri = withoutExtension(textUri);
     popup.append("div").append("a")
         .attr("href", `https://kitab-project.org/explore/#/${release.replaceAll("_", ".")}/?search=${encodeURIComponent(versionUri)}`)
         .attr("target", "_blank").attr("rel", "noopener").text("View on the KITAB website");
@@ -2488,8 +2507,24 @@ function showCitationsOfText(textUri, citations, q, cell) {
         const item = cell.append("div").style("margin-bottom", "8px");
         const link = item.append("a").attr("href", "#").style("cursor", "pointer")
             .text(`${wordsLabel(c)}: show in context`);
+        const warning = item.append("span");   // (uncorrected OCR: the warning is after the link)
         const more = item.append("span");   // (the button "more context" is next to the link)
         const context = item.append("div");
+        loadUncorrectedOcr().then(uncorrectedOcr => {
+            if (uncorrectedOcr.has(withoutExtension(textUri))) {
+                warning.attr("class", "ocr-warning").attr("role", "img").attr("title", OCR_WARNING)
+                    .attr("aria-label", OCR_WARNING).text("⚠︎")
+                    // (a click or tap shows the text of the tooltip)
+                    .on("click", () => {
+                        const shown = item.select(".ocr-text");
+                        if (shown.empty()) {
+                            item.insert("div", () => context.node()).attr("class", "ocr-text").text(OCR_WARNING);
+                        } else {
+                            shown.remove();
+                        }
+                    });
+            }
+        });
         const show = () => showCitationContext(textUri, c, q, context, CONTEXT_WORDS, more, link);
         link.on("click", event => {
             event.preventDefault();
@@ -2512,17 +2547,29 @@ function showTextsOfQuotation(suraAya, rows, q, div) {
         return `<td data-label="genre" title="${letters.map(genreName).join(", ")}">${letters.join(", ") || "-"}</td>`;
     };
     div.html("<p>Loading...</p>");
-    loadTextIds().then(textIds => {
+    Promise.all([loadTextIds(), loadUncorrectedOcr()]).then(([textIds, uncorrectedOcr]) => {
         const filters = describeActiveFilters();
+        const ocrWarning = textUri => uncorrectedOcr.has(withoutExtension(textUri))
+            ? ` <span class="ocr-warning" role="img" title="${OCR_WARNING}" aria-label="${OCR_WARNING}">&#9888;&#xFE0E;</span>` : "";
         let html = `<p>Cited ${q.count} ${q.count === 1 ? "time" : "times"} in ${texts.length} ${texts.length === 1 ? "text" : "texts"}` +
                    `${filters ? ` (filters: ${filters})` : ""}:</p>`;
         html += '<table class="stack" dir="ltr"><tr><th>year (AH)</th><th>text</th><th>genre</th><th>citations</th></tr>';
         texts.forEach(t => {
             html += `<tr class="textRow" data-text="${t.textId}" style="cursor: pointer" title="Click to see the citations in their context">` +
-                    `<td data-label="year (AH)">${t.year}</td><td class="textName">${textIds[t.textId] ? `${textIds[t.textId]} <button type="button" class="edition-icon" title="Edition of this text" aria-label="Edition of this text">i</button>` : "text " + t.textId}</td>${genreCell(t.textId)}<td data-label="citations">${t.count}</td></tr>`;
+                    `<td data-label="year (AH)">${t.year}</td><td class="textName">${textIds[t.textId] ? `${textIds[t.textId]}${ocrWarning(textIds[t.textId])} <button type="button" class="edition-icon" title="Edition of this text" aria-label="Edition of this text">i</button>` : "text " + t.textId}</td>${genreCell(t.textId)}<td data-label="citations">${t.count}</td></tr>`;
         });
         html += "</table>";
         div.html(html);
+        // (a click or tap on the warning shows its text, like the tooltip)
+        div.selectAll(".ocr-warning").on("click", function(event) {
+            event.stopPropagation();
+            const next = this.nextSibling && this.parentNode.querySelector(".ocr-text");
+            if (next) {
+                next.remove();
+            } else {
+                d3.select(this.parentNode).append("div").attr("class", "ocr-text").text(OCR_WARNING);
+            }
+        });
         div.selectAll(".edition-icon").on("click", function(event) {
             event.stopPropagation();   // (not a click on the row)
             toggleEditionPopup(this, textIds[this.closest("tr").dataset.text]);
