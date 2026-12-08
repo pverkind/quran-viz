@@ -697,7 +697,15 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
 
     // the graph must fit in the page: on a phone it is narrower than the usual 400 or 800 pixels
     // (on a wider screen the size of the graph does not change):
-    const maxSvgWidth = document.getElementById("page").clientWidth - 30;   // (30: the padding and the border of the card)
+    let maxSvgWidth = document.getElementById("page").clientWidth - 30;   // (30: the padding and the border of the card)
+    // sura level: the two graphs stay side by side on a laptop screen (they get narrower), if each can be MIN_HALF wide
+    if (suraVizBtn.checked) {
+        // (76: the padding of the page, the gap between the cards and room for a scroll bar that may appear)
+        const half = Math.floor((document.documentElement.clientWidth - 76) / 2);
+        if (half >= MIN_HALF) {
+            maxSvgWidth = half - 30;
+        }
+    }
     const compact = maxSvgWidth < width + margin.left + margin.right;
     if (compact) {
         margin.left = heatMap ? (compareByGenre ? 100 : 30) : 46;
@@ -1297,7 +1305,8 @@ function isTouchMode() {
 
 // the graphs are drawn again when the width of the window changes (a phone that is turned, a window that is made smaller or larger),
 // but not if the window is wider than the widest graph (the graphs do not change then):
-const WIDEST_GRAPH_PAGE = 940;
+const WIDEST_GRAPH_PAGE = 1300;
+const MIN_HALF = 400;   // the narrowest card of a graph if the two graphs of the sura level are side by side
 var lastPageWidth = Math.min(document.documentElement.clientWidth, WIDEST_GRAPH_PAGE);
 var resizeTimer = null;
 window.addEventListener("resize", () => {
@@ -1322,7 +1331,10 @@ function updateContentWidth() {
     let width = null;
     if (!tableVizBtn.checked && card.offsetWidth) {
         const gap = parseFloat(getComputedStyle(document.getElementById("graphs")).columnGap) || 16;
-        width = suraVizBtn.checked ? 2 * card.offsetWidth + gap : card.offsetWidth;
+        // (the exact width, rounded up: with display scaling (for example 150%) a card is not a whole number of pixels,
+        // and a page that is a fraction of a pixel too narrow puts the second graph on a new row)
+        const cardWidth = Math.ceil(card.getBoundingClientRect().width) + 1;
+        width = suraVizBtn.checked ? 2 * cardWidth + gap : cardWidth;
     }
     if (width) {
         document.documentElement.style.setProperty("--content-width", `${Math.ceil(width)}px`);
