@@ -157,6 +157,9 @@
         .ocr-warning { margin-left: 4px; color: #b26a00; cursor: help; }
         .ocr-text { color: #b26a00; font-size: 12px; }
 
+        /* the words that are left out of a very long quotation */
+        .left-out { color: #888; font-size: 12px; font-family: sans-serif; }
+
         /* the info icon after the URI of a text, and the pop-up with the edition of the text */
         .edition-icon { width: 14px; height: 14px; min-height: 0; padding: 0; margin-left: 4px; border: 1px solid #bbb; border-radius: 50%; background: transparent; color: #999; font: italic 10px/12px Georgia, serif; vertical-align: middle; cursor: pointer; }
         button.edition-icon { min-height: 0; font-size: 10px; }
@@ -325,7 +328,7 @@
             <span class="greyed">from</span>
             <input type="text" id="lenInputMin" inputmode="numeric" min="1" max="300" value="1">
             <span class="greyed">to</span>
-            <input type="text" id="lenInputMax" inputmode="numeric" min="1" max="300" value="300">
+            <input type="text" id="lenInputMax" inputmode="numeric" min="1" max="80000" value="80000">
         </div>
     </div>
     <div class="filter-grid">

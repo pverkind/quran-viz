@@ -110,7 +110,7 @@ function resetFilters(){
     document.getElementById("ayaInputMin").value = 1;
     document.getElementById("ayaInputMax").value = 286;
     document.getElementById("lenInputMin").value = 1;
-    document.getElementById("lenInputMax").value = 300;
+    document.getElementById("lenInputMax").value = 80000;   // (more than the number of words of the Qurʾān: no limit)
     document.getElementById("searchInput").value = "";
     setAllGenres(true);
     // (the other settings that are listed with the active filters:)
@@ -604,12 +604,11 @@ function updateVisuals() {
     }
 }
 
-/* Whether the search term occurs in the part of the quotation (the row of a verse file) that is in the verse */
+/* Whether the search term occurs in the quotation (d: a row of a verse file) at a place that is (partly) in the verse.
+   (A search term can run on into the next verse: the graphs count it in both verses, see countByVerse) */
 function termInVerse(d, suraAya) {
-    const nWords = ayaWords[suraAya];
-    const part = segmentOf(d, nWords, NGRAM_LENGTH_OFFSET);
-    const first = quranRanges.verses[suraAya][0];
-    return search.occurrencesIn(first + part.first - 1, first + part.last - 1).length > 0;
+    const [first, last] = quranRanges.verses[suraAya];
+    return search.occurrencesIn(d.qstart, d.qend).some(o => o.first <= last && o.last >= first);
 }
 
 /* Filter the rows of a verse file (the quotations of one verse): by century, year
@@ -1417,6 +1416,32 @@ function markedWord(word, isHit, isSelected) {
     return (isHit || isSelected) ? `<b>${text}</b>` : text;
 }
 
+/* A very long quotation is shortened in the tables: only its first and last words, and the words around the first place
+   of the search term or the selected word, with the number of words that are left out.
+   words: the words of the quotation as html; marked: the indexes (in words) of the words that must stay visible */
+const MAX_QUOTATION_WORDS = 300;
+const SHOWN_AT_ENDS = 40;
+function shortenQuotation(words, marked = []) {
+    if (words.length <= MAX_QUOTATION_WORDS) {
+        return words.join(" ");
+    }
+    const keep = i => i < SHOWN_AT_ENDS || i >= words.length - SHOWN_AT_ENDS || (marked.length && Math.abs(i - marked[0]) <= 8);
+    const parts = [];
+    let left = 0;   // the number of words that have been left out since the last word that is shown
+    words.forEach((word, i) => {
+        if (!keep(i)) {
+            left += 1;
+            return;
+        }
+        if (left) {
+            parts.push(`<span class="left-out" dir="ltr">[… ${left} words …]</span>`);
+            left = 0;
+        }
+        parts.push(word);
+    });
+    return parts.join(" ");
+}
+
 /* The text of a quotation (token indexes start to end) as html, with the words of the search term in bold and italic */
 function quotationTextHtml(start, end) {
     const hits = searchHits(start, end);
@@ -1424,7 +1449,7 @@ function quotationTextHtml(start, end) {
     for (let i = start; i <= end; i++) {
         words.push(markedWord(qTokensD[i][0], hits && hits.has(i), false));
     }
-    return words.join(" ");
+    return shortenQuotation(words, hits ? Array.from(hits, i => i - start).sort((a, b) => a - b) : []);
 }
 
 /* The verses of a quotation as html, for the panel below a quotation of the quotation-level table:
@@ -2211,12 +2236,22 @@ function withoutExtension(textUri) {
 function quotationHtml(suraAya, q, selectedToken) {
     const [first, last] = quranRanges.verses[suraAya];
     const hits = searchHits(q.qstart, q.qend);
-    let html = "";
+    const words = [];
+    const marked = [];
     for (let i = q.qstart; i <= q.qend; i++) {
         const text = markedWord(qTokensD[i][0], hits && hits.has(i), i === selectedToken);
-        html += (i < first || i > last) ? `<span style="color: #999">${text}</span> ` : `${text} `;
+        words.push((i < first || i > last) ? `<span style="color: #999">${text}</span>` : text);
+        if (i === selectedToken || (hits && hits.has(i))) {
+            marked.push(i - q.qstart);
+        }
     }
-    return html.trimEnd();
+    // (the selected word before the words of the search term; without both: the words in this verse)
+    if (selectedToken !== null && selectedToken !== undefined) {
+        marked.unshift(selectedToken - q.qstart);
+    } else if (!marked.length) {
+        marked.push(Math.max(0, first - q.qstart));
+    }
+    return shortenQuotation(words, marked);
 }
 
 /* "1 text", "2 texts" */
