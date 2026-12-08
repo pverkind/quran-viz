@@ -138,7 +138,7 @@
         .greyed { color: grey; }
         .filter-label.greyed { font-weight: 400; }
         /* the button in the heading of the card with the filters (it is greyed out if all the filters have their default value) */
-        #resetFiltersBtn {
+        #resetFiltersBtn, #resetAllBtn {
             padding: 3px 14px;
             margin-left: 14px;
             border: 1px solid var(--accent);
@@ -148,8 +148,9 @@
             cursor: pointer;
             font-size: 14px;
         }
-        #resetFiltersBtn:hover:not(:disabled) { background: var(--accent-light); }
-        #resetFiltersBtn:disabled { opacity: 0.4; cursor: not-allowed; }
+        #resetAllBtn { margin-left: 4px; }
+        #resetFiltersBtn:hover:not(:disabled), #resetAllBtn:hover:not(:disabled) { background: var(--accent-light); }
+        #resetFiltersBtn:disabled, #resetAllBtn:disabled { opacity: 0.4; cursor: not-allowed; }
 
         /* the names of the genres (only on a phone or tablet: on a computer, they are in the tooltips of the letters) */
         .genre-legend { display: none; grid-column: 1 / -1; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: #555; }
@@ -292,7 +293,7 @@
     <div id="scatter2" class="scatterplot card"></div>
 </div>
 <details id="controls" class="card">
-    <summary title="Click to show or hide the filters and settings"><h2>Filters and Settings</h2> <button type="button" id="resetFiltersBtn" title="Reset all filters and settings to their default values" disabled>Reset filters</button> <span id="activeFilters"><span id="activeFiltersText"></span></span></summary>
+    <summary title="Click to show or hide the filters and settings"><h2>Filters and Settings</h2> <button type="button" id="resetFiltersBtn" title="Reset all filters to their default values" disabled>Reset filters</button> <button type="button" id="resetAllBtn" title="Reset all filters, and also the settings (compare by century or genre, absolute or relative numbers, first or all locations, ...)" disabled>Reset all</button> <span id="activeFilters"><span id="activeFiltersText"></span></span></summary>
     <div class="filter-grid">
         <div class="filter">
             <span class="filter-label">Sura:</span>

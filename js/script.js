@@ -39,6 +39,12 @@ resetBtn.addEventListener("click", event => {
     event.stopPropagation();
     resetFilters();
 });
+const resetAllBtn = document.getElementById("resetAllBtn");
+resetAllBtn.addEventListener("click", event => {
+    event.preventDefault();
+    event.stopPropagation();
+    resetAll();
+});
 d3.selectAll('input[name="plotType"]').on("change", () => updateVisuals());
 // compare by century or by genre (one of them): by genre needs other counts (see computeQdata)
 d3.selectAll("#compareCentury, #compareGenre").on("change", function() {
@@ -111,6 +117,25 @@ function resetFilters(){
     }
 
     applySearch()   // (draws the graphs again)
+}
+
+/* Reset the filters and all the settings of the card "Filters and Settings".
+   (The level (sura, verse or quotation) and bar plot / heat map are not in that card: they do not change) */
+function resetAll() {
+    document.getElementById("compareCentury").checked = false;
+    document.getElementById("compareGenre").checked = false;
+    document.getElementById("absoluteBtn").checked = true;
+    document.getElementById("allLocationsBtn").checked = true;
+    // the list of frequent quotations: the default number and choice, the next time that it is shown
+    frequentList = [];
+    frequentChoice = new Set();
+    frequentCollapsed = false;
+    resetFilters();   // (draws the graphs again)
+}
+
+/* Whether a setting that "Reset filters" does not change differs from its default */
+function settingsChanged() {
+    return comparingGroups() || !document.getElementById("absoluteBtn").checked || !document.getElementById("allLocationsBtn").checked;
 }
 
 function removeAllGraphs(){
@@ -2120,6 +2145,7 @@ function showActiveFilters() {
     const text = describeActiveSettings();
     d3.select("#activeFiltersText").text(text ? `(active: ${text})` : "");
     d3.select("#resetFiltersBtn").property("disabled", !text);
+    d3.select("#resetAllBtn").property("disabled", !text && !settingsChanged());
 }
 
 // the number of words that are shown before and after a citation:
