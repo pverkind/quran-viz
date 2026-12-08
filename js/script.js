@@ -2371,13 +2371,61 @@ function showCitationContext(textUri, citation, q, element, nWords = CONTEXT_WOR
     });
 }
 
+// the OpenITI metadata API (for the edition of a text); it only accepts requests from the pages of kitab-project.org
+const METADATA_API = "https://kitab-metadata-api.azurewebsites.net";
+var versionMetadata = new Map();   // url of the record of a version: promise of its data
+
+/* Show the edition from which the text of a version comes (from the OpenITI metadata API) in an element (a d3 selection).
+   textUri: the version URI, for example 0537AbuHafsNasafi.TaysirFiTafsir.Meshkat00057178-ara1 */
+function showEdition(textUri, element) {
+    const versionId = (textUri.split(".")[2] || "").split("-")[0];
+    if (!versionId) {
+        return;
+    }
+    const url = `${METADATA_API}/${release.replaceAll("_", ".")}/version/${encodeURIComponent(versionId)}/`;
+    if (!versionMetadata.has(url)) {
+        const promise = fetch(url).then(response => {
+            if (!response.ok) {
+                throw new Error(`${url}: ${response.status}`);
+            }
+            return response.json();
+        });
+        promise.catch(() => versionMetadata.delete(url));   // (so that it can be tried again)
+        versionMetadata.set(url, promise);
+    }
+    const link = (parent, href, text) => parent.append("a").attr("href", href).attr("target", "_blank").attr("rel", "noopener").text(text);
+    element.text("Edition: loading...");
+    versionMetadata.get(url).then(data => {
+        const edition = data.edition || {};
+        // (a field can have several versions of the same information, separated by " :: ": the first one is used)
+        const field = name => String(edition[name] || "").split(" :: ")[0].trim();
+        const editor = field("editor");
+        const parts = [editor && `ed. ${editor}`, field("publisher"), field("edition_place"), field("edition_date")].filter(Boolean);
+        element.text("Edition: ");
+        element.append("bdi").text(parts.join(", ") || field("ed_info") || "no information");
+        for (const [name, label] of [["pdf_url", "PDF"], ["worldcat_url", "WorldCat"]]) {
+            if (/^https?:/.test(field(name))) {
+                element.append("span").text(" · ");
+                link(element, field(name), label);
+            }
+        }
+    }).catch(error => {
+        console.warn(error);
+        element.text("Edition: could not be loaded (");
+        link(element, url, "see the metadata record");
+        element.append("span").text(")");
+    });
+}
+
 /* Show the places in a text that cite a quotation, each with a link to its context, in the table cell */
 function showCitationsOfText(textUri, citations, q, cell) {
     if (!textUri) {
         cell.html("<p>The name of the text is not known.</p>");
         return;
     }
-    cell.html(`<p>${plural(citations.length, "place", "places")} in the text (words are counted from the start of the text):</p>`);
+    cell.html("");
+    showEdition(textUri, cell.append("p").attr("class", "edition"));
+    cell.append("p").text(`${plural(citations.length, "place", "places")} in the text (words are counted from the start of the text):`);
     citations.forEach(c => {
         const item = cell.append("div").style("margin-bottom", "8px");
         const link = item.append("a").attr("href", "#").style("cursor", "pointer")
