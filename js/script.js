@@ -2079,7 +2079,12 @@ function showAyaHeatMap(suraAya) {
             showQuotationsOfWord(suraAya, filteredRows, word);
         };
         d3.selectAll("#ayaTextDiv span[data-word]").on("click", function() {
-            selectWord(+this.dataset.word);
+            // (a second click on the selected word closes the table of its quotations)
+            if (selectedWord === +this.dataset.word) {
+                unselectWord();
+            } else {
+                selectWord(+this.dataset.word);
+            }
         });
         if (selectedWord && !d3.select("#wordDetails").empty() && !d3.select(`#ayaTextDiv span[data-word="${selectedWord}"]`).empty()) {
             selectWord(selectedWord);   // (the filters have changed: the same word stays selected)
@@ -2091,6 +2096,20 @@ function showAyaHeatMap(suraAya) {
         }
     });
 }
+
+/* Close the table of the quotations of the word that was clicked in the heat map of a verse */
+function unselectWord() {
+    selectedWord = null;
+    d3.selectAll("#ayaTextDiv span[data-word]").style("outline", null);
+    d3.select("#wordDetails").html("");
+}
+// a click elsewhere does the same; not a click in that table (or the pop-up of one of its texts), on a word, or on the
+// filters and settings (with other filters, the same word stays selected)
+document.addEventListener("click", event => {
+    if (selectedWord && !event.target.closest("#wordDetails, #ayaTextDiv span[data-word], .edition-popup, #controls, .toolbars, #frequentPanel")) {
+        unselectWord();
+    }
+}, true);
 
 /* The sizes of the texts (number of words): [{year, century, genre, words}, ...] (data/@text_sizes_<release>.csv);
    they are loaded when the user asks for numbers per million words (see corpusSizeChanged) */
