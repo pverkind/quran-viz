@@ -147,6 +147,40 @@ function settingsChanged() {
     return comparingGroups() || !document.getElementById("absoluteBtn").checked || !document.getElementById("allLocationsBtn").checked;
 }
 
+/* Right and left arrow: the next or previous sura or verse of the graph in which a bar was clicked last;
+   up and down arrow: the sura or verse with the next higher or lower number of citations; Enter: select it */
+var keyContainer = null;   // the graph in which a bar was clicked last
+var keyNavigators = {};    // container of a graph: {move(step), select()} (see createScatterPlot)
+document.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Enter"].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+    }
+    // (the keys keep their normal use in the fields, dropdowns, buttons and links)
+    if (event.target.closest && event.target.closest("input, select, textarea, button, a, summary")) {
+        return;
+    }
+    const navigator = keyNavigators[keyContainer];
+    if (!navigator || !document.querySelector(`${keyContainer} svg`)) {
+        return;
+    }
+    event.preventDefault();
+    if (event.key === "Enter") {
+        navigator.select();
+    } else {
+        const step = (event.key === "ArrowRight" || event.key === "ArrowUp") ? 1 : -1;
+        navigator.move(step, event.key === "ArrowUp" || event.key === "ArrowDown");
+    }
+});
+// a click outside the graphs gives the arrow keys their normal use again (scrolling the page):
+document.addEventListener("click", event => {
+    if (!event.target.closest("#scatter1, #scatter2")) {
+        if (keyNavigators[keyContainer]) {
+            keyNavigators[keyContainer].clear();
+        }
+        keyContainer = null;
+    }
+}, true);
+
 function removeAllGraphs(){
     d3.selectAll("#plotToggle, #compareToggle, #numbersToggle, #locationsToggle").classed("disabled", tableVizBtn.checked);   // (bar plot or heat map: not for the table)
     updateCorpusToggle();
@@ -683,7 +717,11 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
 
     // a click anywhere in the graph enables hovering again (see onClick):
     root.on("click", () => {
+        if (touchMode) {
+            return;   // (a tap selects a bar, see the end of this function: the click that follows it must not deselect it)
+        }
         setLocked(false);
+        drawMarks();
         hint.style("display", "none");
     });
 
@@ -698,13 +736,13 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
         .style("paint-order", "stroke")
         .style("stroke", "white")
         .style("stroke-width", "4px");
-    // withHint: a second line that says that a click shows the heat map of the verse
-    function showTooltip(d, withHint) {
+    // action (optional): the text of a second line, for example clickHint
+    function showTooltip(d, action) {
         const [cx, cy] = position(d);
         const name = isSuraPlot ? `Sura ${d.sura}: ${SURA_NAMES[d.sura - 1]}`
             : `${heat && columnWidthInVerses > 1 ? "Verses around" : "Verse"} ${d.sura_aya}`;
         hint.text(null).style("display", null).attr("text-anchor", "start");
-        const lines = withHint ? [name, "Click to show the heat map of the verse"] : [name];
+        const lines = action ? [name, action] : [name];
         const spans = lines.map((line, i) => hint.append("tspan").attr("dy", i ? 15 : 0).text(line));
         spans[0].attr("font-weight", "bold");
         // put the tooltip next to the top of the bar, within the graph:
@@ -717,6 +755,8 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
     }
     
     const isSuraPlot = (title === "Suras");
+    // the second line of the tooltip of a bar that is not selected: what a click does
+    const clickHint = isSuraPlot ? "Click to show this sura's verses" : "Click to see a heat map of the verse";
 
     // the first and the last position on the x axis: all suras or verses that the graph can show (also if
     // they have no quotations, for example with a search term), within the sura and aya filters:
@@ -935,29 +975,52 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
     // the circle of a bar (only the circles of this graph: the other graph has its own selected bar):
     const sameBar = (e, d) => isSuraPlot ? e.sura === d.sura : e.sura_aya === d.sura_aya;
     const dotOf = d => svg.selectAll(heat ? ".hitcol" : ".dot").filter(e => heat ? e.colId === d.colId : sameBar(e, d));
+    // the mark of the bar under the mouse or the arrow keys: a hollow orange circle (heat map: an orange outline)
+    // (transparent, not "none": the inside of the circle still reacts to the mouse)
+    function showHollow(selection) {
+        selection.style("fill", "transparent").style("stroke", "darkorange").style("stroke-width", "2px").style("opacity", 1);
+    }
+    // the mark of the highlighted bar: red if it is selected (clicked on), hollow if the mouse has only been over it
     function showSelected(selection) {
-        if (heat) {
+        if (!isLocked()) {
+            showHollow(selection);
+        } else if (heat) {
             selection.style("fill", "rgba(255, 0, 0, 0.12)").style("stroke", "red");
         } else {
             selection.style("fill", "red").style("opacity", 0.5);
         }
     }
-    function highlight(d) {
+    let cursor = null;   // the bar that the arrow keys have moved to (not selected yet)
+    function removeMarks() {
         if (heat) {
             svg.selectAll(".hitcol").style("fill", "transparent").style("stroke", "none");
         } else {
-            svg.selectAll(".dot").style("fill", "blue").style("opacity", 0);
+            svg.selectAll(".dot").style("fill", "blue").style("opacity", 0).style("stroke", "none");
         }
+    }
+    function highlight(d) {
+        cursor = null;
+        removeMarks();
         showSelected(dotOf(d));
         if (isSuraPlot) { highlightedSura = d.sura; } else { highlightedVerse = d.sura_aya; }
     }
 
     function onMouseOver(event, d) {
         if (isLocked()) {
-            showTooltip(d, false);   // (a bar has been clicked: hovering does not change the selection, but the tooltip is shown)
+            // (a bar has been clicked: hovering does not change the selection; the bar gets the second marker and the tooltip)
+            cursor = barsInOrder().find(e => heat ? e.colId === d.colId : e[xVar] === d[xVar]) || null;
+            drawMarks();
+            const isSelected = isSuraPlot ? highlightedSura === d.sura : highlightedVerse === d.sura_aya;
+            showTooltip(d, isSelected ? null : clickHint);
             return;
         }
         hoverOverBar(d);
+    }
+
+    // the mouse leaves a bar: the tooltip and the second marker disappear
+    function onMouseOut() {
+        hint.style("display", "none");
+        keyNavigators[container].clear();
     }
 
     function onClick(event, d) {
@@ -969,6 +1032,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
             hoverOverBar(d);
             return;
         }
+        keyContainer = container;   // (the arrow keys move along the bars of this graph)
         // (a click on another bar selects that bar; the verses of a newly selected sura can be hovered over)
         if (isSuraPlot) {
             heatmapLocked = false;
@@ -984,11 +1048,14 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
             // clicking on a sura shows its verses and the quotations of the sura in the table:
             hoverOverBar(d);
             setLocked(true);
+            highlight(d);
+            showTooltip(d);   // (without clickHint: the bar is selected now)
             showQuotationsOf("sura", d.sura);
         } else {
             // clicking on a bar of a verse shows the heat map of the verse
             // and disables hovering (until the user clicks in a graph):
             setLocked(true);
+            highlight(d);
             showAyaHeatMap(d.sura_aya);
             showQuotationsOf("verse", d.sura_aya);
         }
@@ -1005,13 +1072,84 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
             // show the text of the verse (the heat map is shown when the bar is clicked):
             showAya(d.sura_aya);
         }
-        showTooltip(d, title !== "Suras");
+        showTooltip(d, touchMode ? null : clickHint);
     }
+
+    // the arrow keys and Enter (see the keydown listener below), after a click on a bar of this graph:
+    // the arrows show the previous or next bar (like the mouse over it), Enter selects it (like a click)
+    const barsInOrder = () => heat
+        ? svg.selectAll(".hitcol").data().slice().sort((a, b) => a.colId - b.colId)
+        : Array.from(d3.rollup(barData, v => v[0], d => d[xVar]).values()).sort((a, b) => a[xVar] - b[xVar]);
+    const indexOfHighlighted = bars => {
+        const selected = isSuraPlot ? highlightedSura : highlightedVerse;
+        if (selected === null) {
+            return -1;
+        }
+        if (!heat) {
+            return bars.findIndex(d => (isSuraPlot ? d.sura : d.sura_aya) == selected);
+        }
+        // (heat map: the column that contains the sura or verse)
+        const pos = isSuraPlot ? selected
+            : container !== "#scatter2" ? ayaTokenIndexD[selected]
+            : +selected.split(".")[1];
+        return bars.findIndex(d => d.colId === binOf(pos));
+    };
+    // the bars from the fewest to the most citations (the same number: the first one in the Qurʾān is the higher one);
+    // (the totals: when comparing, a bar of barData has the number of one century or genre only)
+    const totalAt = new Map(formattedData.map(d => [d[xVar], d[yVar]]));
+    const barsByCount = () => barsInOrder().sort((a, b) => totalAt.get(a[xVar]) - totalAt.get(b[xVar]) || b[xVar] - a[xVar]);
+    // the marks: the selected bar (red) and the bar of the mouse or the arrow keys (a hollow orange circle or outline)
+    function drawMarks() {
+        removeMarks();
+        const bars = barsInOrder();
+        const selected = bars[indexOfHighlighted(bars)];
+        if (selected) {
+            showSelected(dotOf(selected));
+        }
+        if (cursor && cursor !== selected) {
+            showHollow(dotOf(cursor));
+        }
+    }
+    // (like the mouse over a bar while another one is selected: only the marker and the tooltip move; the verse graph,
+    // the verse and the tables do not change until Enter)
+    keyNavigators[container] = {
+        // byCount: step through the bars in the order of their numbers of citations instead of their order in the graph
+        move(step, byCount) {
+            const bars = byCount ? barsByCount() : barsInOrder();
+            const i = cursor ? bars.indexOf(cursor) : indexOfHighlighted(bars);
+            const d = i < 0 ? undefined : bars[i + step];
+            if (d) {
+                cursor = d;
+                drawMarks();
+                showTooltip(d, "Press Enter to select");
+            }
+        },
+        select() {
+            const bars = barsInOrder();
+            const d = cursor || bars[indexOfHighlighted(bars)];
+            if (!d) {
+                return;
+            }
+            if (isLocked() && bars.indexOf(d) === indexOfHighlighted(bars)) {
+                this.clear();   // (it is selected already)
+                showTooltip(d, false);
+            } else {
+                onClick({stopPropagation() {}}, d);
+            }
+        },
+        clear() {
+            if (cursor) {
+                cursor = null;
+                drawMarks();
+                hint.style("display", "none");
+            }
+        }
+    };
 
     if (heat) {
         svg.selectAll(".hitcol")
             .on("mouseover", onMouseOver)
-            .on("mouseout", () => hint.style("display", "none"))
+            .on("mouseout", onMouseOut)
             .on("click", onClick);
     } else {
         // the wide, invisible lines on top of the visible lines of the bars:
@@ -1029,7 +1167,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
                 .style("pointer-events", "stroke")
                 .style("cursor", "pointer")
                 .on("mouseover", onMouseOver)
-                .on("mouseout", () => hint.style("display", "none"))
+                .on("mouseout", onMouseOut)
                 .on("click", onClick);
 
         // then the circles:
@@ -1045,7 +1183,7 @@ function createScatterPlot(container, data, xVar, yVar, title, sura, width) {
                 .style("opacity", 0)
                 .style("cursor", "pointer")
                 .on("mouseover", onMouseOver)
-                .on("mouseout", () => hint.style("display", "none"))
+                .on("mouseout", onMouseOut)
                 .on("click", onClick);
     }
 
