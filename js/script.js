@@ -1691,8 +1691,10 @@ const MAX_TABLE_QUOTATIONS = 1000;   // the table never has more quotations than
    The table shows `tableStep` quotations; the button "show more" adds the next ones.
    A click on a quotation shows the texts in which it is cited (and from there the citations in their context),
    like the table of the quotations of a verse (see showQuotationTable).
-   merged: [{key, count}, ...] sorted by the number of citations (see mergeFilteredNgrams) */
-function showQuotationLevelTable(merged) {
+   merged: [{key, count}, ...] sorted by the number of citations (see mergeFilteredNgrams)
+   options (the table of the quotations of a sura uses the same table): intro: the beginning of the caption (default: the view of
+   all quotations); note: the end of the caption; verseHtml(q) and textHtml(q): the html of the verse cell and of the quotation cell */
+function showQuotationLevelTable(merged, options = {}) {
     const selection = ++selectionCounter;
     const top = merged.slice(0, MAX_TABLE_QUOTATIONS);
     d3.select("#table").html('<div id="quotationLevel" dir="ltr"><p class="tableCaption"></p>' +
@@ -1721,9 +1723,12 @@ function showQuotationLevelTable(merged) {
 
     // the caption and the buttons to show more quotations:
     const update = () => {
-        d3.select("#quotationLevel .tableCaption").text(
-            `Displaying the ${shown} most frequently cited quotations (out of ${merged.length} that agree with the filters; ` +
-            `the same quotation in different verses is counted as one; click on a quotation to see the texts in which it is cited):`);
+        d3.select("#quotationLevel .tableCaption").text(options.intro
+            ? `${options.intro}: displaying the ${shown} most frequently cited quotations (out of ${merged.length} that agree with the filters; ` +
+              `citations: the number of times the quotation is cited in the corpus, wherever it occurs in the Qurʾān; ` +
+              `click on a quotation to see the texts in which it is cited${options.note || ""}):`
+            : `Displaying the ${shown} most frequently cited quotations (out of ${merged.length} that agree with the filters; ` +
+              `the same quotation in different verses is counted as one; click on a quotation to see the texts in which it is cited):`);
         const more = d3.select("#quotationLevel .tableMore");
         more.html("");
         if (shown < top.length) {
@@ -1746,8 +1751,8 @@ function showQuotationLevelTable(merged) {
             const q = top[i];
             const ngram = parseQuotationKey(q.key, qTokenIndexD);
             const row = table.append("tr").attr("class", "quotationRow").attr("data-i", i).style("cursor", "pointer");
-            row.append("td").attr("class", "verseCell").attr("data-label", "verse").html(getAllSuras(q.key));
-            row.append("td").attr("class", "arabic").html(quotationTextHtml(ngram.start, ngram.end));
+            row.append("td").attr("class", "verseCell").attr("data-label", "verse").html(options.verseHtml ? options.verseHtml(q) : getAllSuras(q.key));
+            row.append("td").attr("class", "arabic").html(options.textHtml ? options.textHtml(q) : quotationTextHtml(ngram.start, ngram.end));
             row.append("td").attr("class", "nCitations").attr("data-label", "citations").text(q.count);
             row.append("td").attr("class", "nTexts").attr("data-label", "texts").text("...");
             observer.observe(row.node());
@@ -1842,12 +1847,12 @@ function showQuotationsOf(type, id){
         }
         const merged = mergeFilteredNgrams(data);
         const inPart = filterQuotationsByRange(merged, repeatedNgramsD, qTokenIndexD, range[0], range[1]);
-        renderQuotationTable(inPart,
-            `Quotations of ${name}: displaying the 300 most frequently cited quotations (out of \${n} that agree with the filters; ` +
-            `citations: the number of times the quotation is cited in the corpus, wherever it occurs in the Qurʾān; ` +
-            `words in grey are outside the ${type}):`,
-            q => getVersesInPart(q.appearances),
-            q => quotationHtmlInRange(q, range));
+        showQuotationLevelTable(inPart, {
+            intro: `Quotations of ${name}`,
+            note: `; words in grey are outside the ${type}`,
+            verseHtml: q => getVersesInPart(q.appearances),
+            textHtml: q => quotationHtmlInRange(q, range)
+        });
     }).catch(error => {
         console.error(error);
         if (thisSelection === selectionCounter) {
@@ -2040,7 +2045,8 @@ function drawTimeline(element, title, counts) {
         const svg = body.append("svg").attr("width", width + margin.left + margin.right).attr("height", height + margin.top + margin.bottom)
             .append("g").attr("transform", `translate(${margin.left},${margin.top})`);
         svg.append("g").attr("transform", `translate(0,${height})`).call(d3.axisBottom(x).ticks(Math.max(3, Math.floor(width / 70))).tickFormat(d3.format("d")));
-        svg.append("g").call(d3.axisLeft(y).ticks(5).tickFormat(d3.format("~s")));
+        // (plain numbers: 0.8, 200, 1,500; the SI format would write 0.8 as "800m" and 1,500 as "1.5k")
+        svg.append("g").call(d3.axisLeft(y).ticks(5).tickFormat(v => d3.format(",.2~f")(v)));
         svg.append("text").attr("x", width / 2).attr("y", height + 34).attr("text-anchor", "middle").attr("font-size", 12).attr("fill", "#555")
             .text("year of the text (AH: death of the author), periods of 25 years");
         svg.append("text").attr("transform", "rotate(-90)").attr("x", -height / 2).attr("y", -margin.left + 12).attr("text-anchor", "middle")
