@@ -1628,13 +1628,17 @@ function quotationHtmlInRange(q, range) {
     const ngram = parseQuotationKey(q.key, qTokenIndexD);
     const where = q.appearances[0];   // (the place of the quotation in the sura or verse: the words of the quotation are the same in each place)
     const hits = searchHits(ngram.start, ngram.end);
-    let html = "";
+    const words = [];
+    let firstInside = -1;
     for (let i = 0; i <= ngram.end - ngram.start; i++) {
         const word = markedWord(qTokensD[ngram.start + i][0], hits && hits.has(ngram.start + i), false);
         const position = where.start + i;
-        html += (position < range[0] || position > range[1]) ? `<span style="color: #999">${word}</span> ` : `${word} `;
+        const outside = position < range[0] || position > range[1];
+        if (!outside && firstInside < 0) firstInside = i;
+        words.push(outside ? `<span style="color: #999">${word}</span>` : word);
     }
-    return html.trimEnd();
+    // (a quotation of thousands of words, most of them outside the sura, is shortened: laying out 300 of them took many seconds)
+    return shortenQuotation(words, firstInside >= 0 ? [firstInside] : []);
 }
 
 function renderQuotationTable(quotations, caption, verseHtml, textHtml){
@@ -1829,7 +1833,10 @@ function showQuotationsOf(type, id){
     const range = (type === "sura") ? quranRanges.suras[id] : quranRanges.verses[id];
     const name = (type === "sura") ? `sura ${id}` : `verse ${id}`;
     d3.select("#table").html(`<div><p>Loading the quotations of ${name}...</p></div>`);
-    Promise.all([ngramsPromise || loadNgrams(), repeatedNgramsReady]).then(([data]) => {
+    Promise.all([ngramsPromise || loadNgrams(), repeatedNgramsReady]).then(([data]) => new Promise(resolve => {
+        // (merging the quotations can take seconds if a filter has changed: first let the page show the timeline)
+        setTimeout(() => resolve(data), 0);
+    })).then(data => {
         if (thisSelection !== selectionCounter) {
             return;   // the user has clicked on something else in the meantime
         }
@@ -1878,6 +1885,19 @@ function inTimelineRange(period) {
     return period >= TIMELINE_FIRST_PERIOD && period <= TIMELINE_LAST_PERIOD;
 }
 
+/* The first and the last period that are shown: all of them, or, if the year and century filters are set, the periods of those years */
+function timelineRange() {
+    const value = id => +document.getElementById(id).value;
+    const [yearMin, yearMax, centuryMin, centuryMax] = ["yearInputMin", "yearInputMax", "centuryInputMin", "centuryInputMax"].map(value);
+    const from = Math.max(yearMin, (centuryMin - 1) * 100 + 1);
+    const to = Math.min(yearMax, centuryMax * 100);
+    if (![from, to].every(Number.isFinite) || from > to) {
+        return [TIMELINE_FIRST_PERIOD, TIMELINE_LAST_PERIOD];
+    }
+    return [from <= 1 ? TIMELINE_FIRST_PERIOD : Math.max(TIMELINE_FIRST_PERIOD, periodOf(from)),
+            Math.min(TIMELINE_LAST_PERIOD, periodOf(to))];
+}
+
 /* The period of a year: the last year of the period (1-25: 25, 26-50: 50, ...) */
 function periodOf(year) {
     return Math.max(1, Math.ceil(year / TIMELINE_PERIOD)) * TIMELINE_PERIOD;
@@ -1886,9 +1906,10 @@ function periodOf(year) {
 /* Smooth a series with LOESS: a local quadratic regression, each point fitted on the q = floor(n * span) nearest points
    with tricube weights (1 - (distance / distance of the farthest of the q points) ^ 3) ^ 3.
    points: [{x, y}, ...] sorted by x. Returns the smoothed y values (not below 0). Without enough points: the values themselves. */
-function loessSmooth(points, span) {
+function loessSmooth(points, span, fullCount) {
     const n = points.length;
-    const q = Math.floor(n * span);
+    // (the number of points of a fit does not shrink if the filters show fewer periods: it is a share of all the periods)
+    const q = Math.min(n, Math.floor(Math.max(n, fullCount || 0) * span));
     if (!span || q < 4) {
         return points.map(p => p.y);
     }
@@ -1947,13 +1968,15 @@ function timelinePoints(counts, words, span) {
         if (year >= 1 && inTimelineRange(periodOf(year))) cites.set(periodOf(year), (cites.get(periodOf(year)) || 0) + n);
     });
     const periods = [];
-    for (let period = TIMELINE_FIRST_PERIOD; period <= TIMELINE_LAST_PERIOD; period += TIMELINE_PERIOD) {
+    const [firstPeriod, lastPeriod] = timelineRange();
+    for (let period = firstPeriod; period <= lastPeriod; period += TIMELINE_PERIOD) {
         const n = cites.get(period) || 0;
         const w = words ? (words.get(period) || 0) : null;
         periods.push({period, cites: n, words: w, value: words ? (w ? 1e6 * n / w : NaN) : n});
     }
     // (a period without a rate counts as 0 in the smoothing, as in the NgramReader)
-    const smooth = loessSmooth(periods.map(p => ({x: p.period, y: Number.isFinite(p.value) ? p.value : 0})), span);
+    const smooth = loessSmooth(periods.map(p => ({x: p.period, y: Number.isFinite(p.value) ? p.value : 0})), span,
+                         (TIMELINE_LAST_PERIOD - TIMELINE_FIRST_PERIOD) / TIMELINE_PERIOD + 1);
     periods.forEach((p, i) => { p.smooth = smooth[i]; });
     return {periods};
 }
@@ -2008,8 +2031,9 @@ function drawTimeline(element, title, counts) {
         const margin = {top: 12, right: 16, bottom: 40, left: pageWidth < 500 ? 46 : 60};
         const width = Math.max(200, Math.min(pageWidth, 900) - margin.left - margin.right);
         const height = 220;
-        const first = TIMELINE_FIRST_PERIOD - TIMELINE_PERIOD;
-        const x = d3.scaleLinear().domain([first, TIMELINE_LAST_PERIOD]).range([0, width]);
+        const [firstPeriod, lastPeriod] = timelineRange();
+        const first = firstPeriod - TIMELINE_PERIOD;
+        const x = d3.scaleLinear().domain([first, lastPeriod]).range([0, width]);
         const barWidth = Math.max(1, x(first + TIMELINE_PERIOD) - x(first) - 2);
         const top = d3.max(shown, p => Math.max(Number.isFinite(p.value) ? p.value : 0, p.smooth || 0)) || 1;
         const y = d3.scaleLinear().domain([0, top]).nice().range([height, 0]);
@@ -2114,7 +2138,10 @@ function timelineIndex(rows) {
 var timelineTimer = null;
 function showSelectionTimeline(type, id) {
     clearTimeout(timelineTimer);
-    d3.select("#timeline").style("display", null).html('<p class="timeline-note">Loading the timeline...</p>');
+    // (the card keeps its height while it loads: if it shrank, the page below it would jump, and the graphs would move away from the mouse)
+    const card = d3.select("#timeline");
+    const oldHeight = card.style("display") === "none" ? 0 : card.node().offsetHeight;
+    card.style("display", null).style("min-height", oldHeight ? `${oldHeight}px` : null).html('<p class="timeline-note">Loading the timeline...</p>');
     timelineTimer = setTimeout(() => {
         const index = timelineIndex(currentQdata());
         const rows = (type === "sura" ? index.bySura.get(+id) : index.byVerse.get(id)) || [];
@@ -2130,6 +2157,7 @@ function showSelectionTimeline(type, id) {
         if (tableSelection && tableSelection.type === type && String(tableSelection.id) === String(id)) {
             drawTimeline(d3.select("#timeline"), type === "sura" ? `sura ${id} ${SURA_NAMES[id - 1]}` : `verse ${id}`, counts);
         }
+        card.style("min-height", null);
     }, 0);
 }
 
