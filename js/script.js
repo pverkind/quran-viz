@@ -182,6 +182,7 @@ document.addEventListener("click", event => {
 }, true);
 
 function removeAllGraphs(){
+    d3.select("#timeline").html("").style("display", "none");
     d3.selectAll("#plotToggle, #compareToggle, #numbersToggle, #locationsToggle").classed("disabled", tableVizBtn.checked);   // (bar plot or heat map: not for the table)
     updateCorpusToggle();
     d3.selectAll("#scatter1 svg, #scatter2 svg, .nodata, .graph-controls").remove();
@@ -588,7 +589,7 @@ function updateVisuals() {
         const sura = (suraMin == suraMax) ? suraMin : keep.verseSura;
         if (sura && sura >= suraMin && sura <= suraMax) {
             verseSura = sura;
-            createScatterPlot("#scatter2", filterArray(currentQdata()).filter(d => d.sura == sura), "aya", "count", "Verses", sura, 400);
+            createScatterPlot("#scatter2", filterArray(timelineIndex(currentQdata()).bySura.get(+sura) || []), "aya", "count", "Verses", sura, 400);
         }
     } else if (ayaVizBtn.checked){
         createScatterPlot("#scatter1", filterArray(currentQdata()), "sura_aya", "count", "All Verses", null, 800);
@@ -1365,7 +1366,7 @@ function filterScatter2(clickedDotD) {
         verseSura = clickedDotD.sura;
         highlightedVerse = null;
     }
-    const filteredData = filterArray(currentQdata()).filter(d => d.sura == clickedDotD.sura);
+    const filteredData = filterArray(timelineIndex(currentQdata()).bySura.get(+clickedDotD.sura) || []);
     createScatterPlot("#scatter2", filteredData, "aya", "count", "Verses", clickedDotD.sura, 400);
 }
 
@@ -1395,12 +1396,13 @@ function filterNgrams(data) {
 
     console.log("Number of rows before filtering: "+ data.length);
 
+    const genres = activeGenres();
     const filteredData = data.filter(d =>
         d.century >= centuryMin && d.century <= centuryMax &&
         d.year >= yearMin && d.year <= yearMax &&
         d.len >= lenMin && d.len <= lenMax &&
         (!search || search.contains(d.start_token, d.end_token)) &&
-        matchesGenre(d.genre, activeGenres())
+        matchesGenre(d.genre, genres)
     );
 
     console.log("Number of rows after filtering: "+ filteredData.length);
@@ -1598,9 +1600,21 @@ function getVersesInPart(appearances){
 /* Merge the rows of the same quotation at different locations in the Quran
    (e.g. the basmala at the start of sura 1 and at the start of sura 2), and sum up the counts:
    [{key: key of the first appearance of the quotation, count: count}, ...] sorted by the number of citations */
+// the result is kept until the data or a filter changes: merging more than two million rows takes a second or more,
+// and it is needed for every sura, verse or quotation that the user selects
+var mergedCache = {data: null, key: null, search: null, merged: null};
 function mergeFilteredNgrams(data){
+    const value = id => document.getElementById(id).value;
+    const genres = activeGenres();
+    const key = ["centuryInputMin", "centuryInputMax", "yearInputMin", "yearInputMax", "lenInputMin", "lenInputMax"].map(value).join("|") +
+        `|${genres ? Array.from(genres).sort().join("") : ""}|${excludedVersion}|${excluded.size}`;
+    if (mergedCache.data === data && mergedCache.key === key && mergedCache.search === search) {
+        return mergedCache.merged;
+    }
     const merged = mergeQuotations(filterNgrams(data), qTokensD, repeatedLookupD);
-    return excluded.size ? merged.filter(q => !excluded.has(q.key)) : merged;   // (without the excluded quotations)
+    const result = excluded.size ? merged.filter(q => !excluded.has(q.key)) : merged;   // (without the excluded quotations)
+    mergedCache = {data, key, search, merged: result};
+    return result;
 }
 
 /* Show the top 300 quotations in the table.
@@ -1792,6 +1806,7 @@ function showQuotationLevelTable(merged) {
    id: the number of the sura ("2") or the verse ("2.255") */
 function showQuotationsOf(type, id){
     tableSelection = {type, id};
+    showSelectionTimeline(type, id);
     const thisSelection = ++selectionCounter;
     if (type === "verse") {
         // the quotations of a verse: the same table as for a word of the heat map (with the texts that cite a quotation)
@@ -1832,6 +1847,290 @@ function showQuotationsOf(type, id){
             d3.select("#table").html(`<div><p>The quotations of ${name} could not be loaded.</p></div>`);
         }
     });
+}
+
+/* ---- Timelines: the number of citations by the date of the texts, like the OpenITI NgramReader (Maxim Romanov) ----
+   The date of a text is the death date of its author (AH), not the date of the text: the citing was done in the decades before.
+   Therefore the texts are grouped in periods of 25 years (a period is called by its last year: 100 is 76-100 AH), and the numbers
+   of the periods are smoothed with LOESS (local quadratic regression with tricube weights, like R's loess): each smoothed point is
+   fitted on the nearest periods; the "span" is the fraction of the periods that is used (0.2 at the start, as in the NgramReader).
+   A period without text has no rate (no bar, a gap if the numbers are not smoothed); in the smoothing it counts as 0, like in the NgramReader. */
+const TIMELINE_PERIOD = 25;                        // years
+const TIMELINE_FIRST_PERIOD = 0;                 // the periods that are shown (as in the NgramReader): 100 (76-100 AH) to 1400 AH
+const TIMELINE_LAST_PERIOD = 1450;
+const TIMELINE_SPANS = [[0, "none"], [0.15, "light"], [0.2, "medium"], [0.3, "strong"]];   // [span, name]
+var timelineHelpOpen = false;                      // the explanation of the graph is shown
+const TIMELINE_HELP = `
+    <p><b>How to read this graph</b></p>
+    <ul>
+      <li><b>What it shows:</b> how often the Qurʾān text (this sura, verse or quotation) is quoted by texts from different periods of Islamic history. Each grey bar is a period of 25 years.</li>
+      <li><b>Which year?</b> A text is dated by the year in which its author died, not by when it was written. Authors quoted the Qurʾān throughout their lives, so a bar really stands for the decades before that date.</li>
+      <li><b>"Per million words":</b> later centuries have far more surviving text than early ones, so a plain count would mostly show how much text there is. Here the number of citations is divided by the amount of text in the period (shown per million words), so that a high bar means that the text is quoted <i>more often</i>, not that there is more text. Switch it off to see the plain number of citations.</li>
+      <li><b>The blue line</b> averages each period with the periods around it, to show the overall trend instead of all the ups and downs of the individual bars. One tall bar can be a coincidence, for example one long book that quotes the passage many times. The setting "smoothing" makes the line smoother (strong) or turns it off (none).</li>
+      <li><b>Be careful with the earliest periods</b> (before about 200 AH): very little text has survived from then, so a tall bar may rest on just one or two books. Hover over a bar to see how many words of text it is based on.</li>
+      <li><b>Filters:</b> the graph follows the genre, century and year filters (and the search term) in "Filters and Settings".</li>
+    </ul>`;
+var timelineSpan = 0.2;                            // the smoothing: the fraction of the periods of each fit (0: none)
+var timelinePerMillion = true;                     // citations per million words (otherwise: citations per period)
+
+/* Whether a period is one of the periods that are shown */
+function inTimelineRange(period) {
+    return period >= TIMELINE_FIRST_PERIOD && period <= TIMELINE_LAST_PERIOD;
+}
+
+/* The period of a year: the last year of the period (1-25: 25, 26-50: 50, ...) */
+function periodOf(year) {
+    return Math.max(1, Math.ceil(year / TIMELINE_PERIOD)) * TIMELINE_PERIOD;
+}
+
+/* Smooth a series with LOESS: a local quadratic regression, each point fitted on the q = floor(n * span) nearest points
+   with tricube weights (1 - (distance / distance of the farthest of the q points) ^ 3) ^ 3.
+   points: [{x, y}, ...] sorted by x. Returns the smoothed y values (not below 0). Without enough points: the values themselves. */
+function loessSmooth(points, span) {
+    const n = points.length;
+    const q = Math.floor(n * span);
+    if (!span || q < 4) {
+        return points.map(p => p.y);
+    }
+    return points.map(point => {
+        const nearest = points.map(p => ({x: p.x, y: p.y, d: Math.abs(p.x - point.x)})).sort((a, b) => a.d - b.d).slice(0, q);
+        const h = nearest[q - 1].d || 1;
+        // the weighted sums for the normal equations of a + b*u + c*u^2 (u: the distance from the point; the fit at u = 0 is a):
+        const s = new Array(5).fill(0);   // sums of w * u^k
+        const t = new Array(3).fill(0);   // sums of w * u^k * y
+        for (const p of nearest) {
+            const r = p.d / h;
+            const w = r < 1 ? Math.pow(1 - r * r * r, 3) : 0;
+            const u = p.x - point.x;
+            for (let k = 0; k < 5; k++) s[k] += w * Math.pow(u, k);
+            for (let k = 0; k < 3; k++) t[k] += w * Math.pow(u, k) * p.y;
+        }
+        // solve the 3x3 system (Cramer's rule); without a solution (for example fewer than 3 points with a weight): the weighted mean
+        const det = (a, b, c, d, e, f, g, h2, i) => a * (e * i - f * h2) - b * (d * i - f * g) + c * (d * h2 - e * g);
+        const D = det(s[0], s[1], s[2], s[1], s[2], s[3], s[2], s[3], s[4]);
+        const fit = Math.abs(D) > 1e-9 * Math.max(1, Math.abs(s[0] * s[2] * s[4]))
+            ? det(t[0], s[1], s[2], t[1], s[2], s[3], t[2], s[3], s[4]) / D
+            : (s[0] ? t[0] / s[0] : point.y);
+        return Math.max(0, fit);
+    });
+}
+
+/* The number of words of the texts of each period (Map: period -> words) that agree with the century, year and genre filters
+   (the result is kept until the filters change) */
+var wordsPerPeriodCache = {key: null, words: null};
+function wordsPerPeriod() {
+    const value = id => +document.getElementById(id).value;
+    const [yearMin, yearMax, centuryMin, centuryMax] = ["yearInputMin", "yearInputMax", "centuryInputMin", "centuryInputMax"].map(value);
+    const genres = activeGenres();
+    const key = [yearMin, yearMax, centuryMin, centuryMax, genres ? Array.from(genres).sort().join("") : "", textSizes ? textSizes.length : 0].join("|");
+    if (wordsPerPeriodCache.key === key) {
+        return wordsPerPeriodCache.words;
+    }
+    const words = new Map();
+    for (const t of textSizes || []) {
+        if (t.year >= yearMin && t.year <= yearMax && t.century >= centuryMin && t.century <= centuryMax && t.words > 0
+            && inTimelineRange(periodOf(t.year)) && matchesGenre(t.genre, genres)) {
+            words.set(periodOf(t.year), (words.get(periodOf(t.year)) || 0) + t.words);
+        }
+    }
+    wordsPerPeriodCache = {key, words};
+    return words;
+}
+
+/* The points of a timeline.
+   counts: Map: year -> number of citations; words: Map: period -> number of words of the texts, or null for citations per period
+   Returns {periods: [{period, value (not smoothed: NaN if there is no text in the period), smooth (smoothed), words}]}
+   With words: the value is citations per million words (relative frequency, like the NgramReader, but per million words) */
+function timelinePoints(counts, words, span) {
+    const cites = new Map();
+    counts.forEach((n, year) => {
+        if (year >= 1 && inTimelineRange(periodOf(year))) cites.set(periodOf(year), (cites.get(periodOf(year)) || 0) + n);
+    });
+    const periods = [];
+    for (let period = TIMELINE_FIRST_PERIOD; period <= TIMELINE_LAST_PERIOD; period += TIMELINE_PERIOD) {
+        const n = cites.get(period) || 0;
+        const w = words ? (words.get(period) || 0) : null;
+        periods.push({period, cites: n, words: w, value: words ? (w ? 1e6 * n / w : NaN) : n});
+    }
+    // (a period without a rate counts as 0 in the smoothing, as in the NgramReader)
+    const smooth = loessSmooth(periods.map(p => ({x: p.period, y: Number.isFinite(p.value) ? p.value : 0})), span);
+    periods.forEach((p, i) => { p.smooth = smooth[i]; });
+    return {periods};
+}
+
+/* Draw a timeline in an element (a d3 selection), with the controls for the smoothing and for the numbers per million words.
+   title: what the numbers are of ("sura 2"); counts: Map: year -> number of citations */
+function drawTimeline(element, title, counts) {
+    element.html("");
+    const head = element.append("div").attr("class", "timeline-head").attr("dir", "ltr");
+    const heading = head.append("span");
+    heading.append("strong").text(`Citations of ${title} over time`);
+    // the info icon: how to read the graph (the text stays open or closed when the graph is drawn again)
+    heading.append("button").attr("type", "button").attr("class", "info-icon").attr("title", "How to read this graph")
+        .attr("aria-label", "How to read this graph").attr("aria-expanded", timelineHelpOpen).text("i")
+        .on("click", () => { timelineHelpOpen = !timelineHelpOpen; drawTimeline(element, title, counts); });
+    if (timelineHelpOpen) {
+        element.append("div").attr("class", "timeline-help").attr("dir", "ltr").html(TIMELINE_HELP);
+    }
+    const controls = head.append("span").attr("class", "timeline-controls");
+    const smoothing = controls.append("label").attr("title", "The texts are dated by the death of their author: the numbers of the periods of 25 years are smoothed with LOESS (local regression) over the nearest periods, as in the OpenITI NgramReader (the span is the share of the periods that is used: 15%, 20% or 30%)");
+    smoothing.append("span").text("smoothing: ");
+    const select = smoothing.append("select");
+    for (const [span, name] of TIMELINE_SPANS) {
+        select.append("option").attr("value", span).property("selected", span === timelineSpan).text(span ? `${name} (${span * 100}%)` : name);
+    }
+    const perMillion = controls.append("label").attr("title", "Divide the citations by the number of words of all the texts of the period (that agree with the century, year and genre filters)");
+    const box = perMillion.append("input").attr("type", "checkbox").property("checked", timelinePerMillion);
+    perMillion.append("span").text(" per million words");
+    select.on("change", function() { timelineSpan = +this.value; drawTimeline(element, title, counts); });
+    box.on("change", function() { timelinePerMillion = this.checked; drawTimeline(element, title, counts); });
+
+    const body = element.append("div");
+    const draw = () => {
+        body.html("");
+        if (timelinePerMillion && !textSizes) {
+            body.append("p").text("Loading the sizes of the texts...");
+            loadTextSizes().then(() => draw()).catch(() => {
+                timelinePerMillion = false;
+                draw();
+            });
+            return;
+        }
+        const words = timelinePerMillion ? wordsPerPeriod() : null;
+        const {periods} = timelinePoints(counts, words, timelineSpan);
+        const shown = periods;
+        if (counts.size === 0 || !periods.some(p => p.cites > 0)) {
+            body.append("p").text("No citations agree with the filters.");
+            return;
+        }
+        const unit = timelinePerMillion ? "citations per million words" : `citations per ${TIMELINE_PERIOD} years`;
+        const pageWidth = document.getElementById("page").clientWidth - 30;
+        const margin = {top: 12, right: 16, bottom: 40, left: pageWidth < 500 ? 46 : 60};
+        const width = Math.max(200, Math.min(pageWidth, 900) - margin.left - margin.right);
+        const height = 220;
+        const first = TIMELINE_FIRST_PERIOD - TIMELINE_PERIOD;
+        const x = d3.scaleLinear().domain([first, TIMELINE_LAST_PERIOD]).range([0, width]);
+        const barWidth = Math.max(1, x(first + TIMELINE_PERIOD) - x(first) - 2);
+        const top = d3.max(shown, p => Math.max(Number.isFinite(p.value) ? p.value : 0, p.smooth || 0)) || 1;
+        const y = d3.scaleLinear().domain([0, top]).nice().range([height, 0]);
+        const svg = body.append("svg").attr("width", width + margin.left + margin.right).attr("height", height + margin.top + margin.bottom)
+            .append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+        svg.append("g").attr("transform", `translate(0,${height})`).call(d3.axisBottom(x).ticks(Math.max(3, Math.floor(width / 70))).tickFormat(d3.format("d")));
+        svg.append("g").call(d3.axisLeft(y).ticks(5).tickFormat(d3.format("~s")));
+        svg.append("text").attr("x", width / 2).attr("y", height + 34).attr("text-anchor", "middle").attr("font-size", 12).attr("fill", "#555")
+            .text("year of the text (AH: death of the author), periods of 25 years");
+        svg.append("text").attr("transform", "rotate(-90)").attr("x", -height / 2).attr("y", -margin.left + 12).attr("text-anchor", "middle")
+            .attr("font-size", 11).attr("fill", "#555").text(unit);
+        // a bar for each period (light grey if it is smoothed, and for the periods with too little text), behind the curve:
+        svg.selectAll(".period").data(shown.filter(p => Number.isFinite(p.value))).enter().append("rect").attr("class", "period")
+            .attr("x", d => x(d.period - TIMELINE_PERIOD) + 1).attr("width", barWidth)
+            .attr("y", d => y(d.value)).attr("height", d => y(0) - y(d.value))
+            .attr("fill", timelineSpan ? "#d5dce3" : "#2c5b87");
+        if (timelineSpan) {
+            const line = d3.line().x(d => x(d.period - TIMELINE_PERIOD / 2)).y(d => y(d.smooth));
+            svg.append("path").datum(shown).attr("d", line).attr("fill", "none").attr("stroke", "#2c5b87").attr("stroke-width", 2);
+        }
+        // the tooltips: one for the bar of the period under the mouse (or the finger) and one for the curve, if the pointer
+        // is near it (the bar is marked with a darker colour, the curve with a dot)
+        const rule = svg.append("line").attr("y1", 0).attr("y2", height).attr("stroke", "#888").attr("stroke-dasharray", "3 3").style("display", "none");
+        const barMark = svg.append("rect").attr("fill", "#2c5b87").attr("opacity", 0.35).style("display", "none").style("pointer-events", "none");
+        const dot = svg.append("circle").attr("r", 4).attr("fill", "#2c5b87").style("display", "none").style("pointer-events", "none");
+        const readout = svg.append("text").attr("x", 6).attr("y", 12).attr("font-size", 12).attr("fill", "#333")
+            .style("paint-order", "stroke").style("stroke", "white").style("stroke-width", "4px");
+        // (numbers in plain digits, without scientific notation: 2,260 / 12.5 / 0.37)
+        const fmt = v => v > 0 && v < 0.01 ? "<0.01" : d3.format(v >= 100 ? ",.0f" : v >= 10 ? ",.1~f" : ",.2~f")(v);
+        const count = n => `${d3.format(",")(n)} ${n === 1 ? "citation" : "citations"}`;
+        const showLines = lines => {
+            readout.text(null);
+            lines.forEach((line, i) => readout.append("tspan").attr("x", 6).attr("dy", i ? 16 : 0).text(line));
+        };
+        // the bar: what the bar shows (without the smoothing). noun: "sura", "verse" or "quotation"
+        const noun = title.startsWith("sura") ? "sura" : title.startsWith("verse") ? "verse" : "quotation";
+        const barLines = (period, p) => {
+            const who = `Authors who died between ${period - TIMELINE_PERIOD + 1} and ${period} AH`;
+            if (!timelinePerMillion) {
+                return [`${who} cite this ${noun} ${p.cites === 1 ? "once" : `${d3.format(",")(p.cites)} times`}.`];
+            }
+            if (!p.words) {
+                return [`The corpus has no text by authors who died between ${period - TIMELINE_PERIOD + 1} and ${period} AH.`];
+            }
+            return [`${who} cite this ${noun} ${fmt(p.value)} times per million words`,
+                    `(${count(p.cites)} in ${d3.format(",")(p.words)} words of text).`];
+        };
+        // the curve: the text of the bar, and the smoothed number with the reason for the smoothing
+        const curveLines = (period, p) => [...barLines(period, p),
+            `Smoothed curve: ${fmt(p.smooth)}, the average of this period and its neighbours,`,
+            "to show lasting changes rather than chance differences between periods."];
+        svg.append("rect").attr("width", width).attr("height", height).attr("fill", "transparent").style("touch-action", "pan-y")
+            .on("pointermove pointerdown", event => {
+                const [px, py] = d3.pointer(event);
+                const period = periodOf(Math.ceil(x.invert(px)));
+                const p = shown.find(d => d.period === period);
+                const centre = x(period - TIMELINE_PERIOD / 2);
+                rule.attr("x1", centre).attr("x2", centre).style("display", null);
+                if (!p) {
+                    showLines([]);
+                    barMark.style("display", "none");
+                    dot.style("display", "none");
+                    return;
+                }
+                // near the curve (within 10 pixels, only if there is a curve): the tooltip of the curve; otherwise that of the bar
+                if (timelineSpan && Math.abs(py - y(p.smooth)) <= 10) {
+                    dot.attr("cx", centre).attr("cy", y(p.smooth)).style("display", null);
+                    barMark.style("display", "none");
+                    showLines(curveLines(period, p));
+                } else {
+                    dot.style("display", "none");
+                    const top = Number.isFinite(p.value) ? y(p.value) : y(0);
+                    barMark.attr("x", x(period - TIMELINE_PERIOD) + 1).attr("width", barWidth).attr("y", top).attr("height", y(0) - top).style("display", null);
+                    showLines(barLines(period, p));
+                }
+            })
+            .on("pointerleave", () => { rule.style("display", "none"); barMark.style("display", "none"); dot.style("display", "none"); readout.text(""); });
+    };
+    draw();
+}
+
+/* The rows of the data of the graphs (see currentQdata) by sura and by verse: made once for each version of the data
+   (it has more than a million rows: a scan for every click would take too long) */
+var timelineIndexes = new WeakMap();
+function timelineIndex(rows) {
+    if (!timelineIndexes.has(rows)) {
+        const bySura = new Map();
+        const byVerse = new Map();
+        for (const d of rows) {
+            if (!bySura.has(d.sura)) bySura.set(d.sura, []);
+            bySura.get(d.sura).push(d);
+            if (!byVerse.has(d.sura_aya)) byVerse.set(d.sura_aya, []);
+            byVerse.get(d.sura_aya).push(d);
+        }
+        timelineIndexes.set(rows, {bySura, byVerse});
+    }
+    return timelineIndexes.get(rows);
+}
+
+/* The timeline of the selected sura or verse (below the graphs): the citations that agree with the century and year filters
+   (and the genre filter: see currentQdata). It is drawn after the click that selected the sura or verse has been handled. */
+var timelineTimer = null;
+function showSelectionTimeline(type, id) {
+    clearTimeout(timelineTimer);
+    d3.select("#timeline").style("display", null).html('<p class="timeline-note">Loading the timeline...</p>');
+    timelineTimer = setTimeout(() => {
+        const index = timelineIndex(currentQdata());
+        const rows = (type === "sura" ? index.bySura.get(+id) : index.byVerse.get(id)) || [];
+        const value = name => +document.getElementById(name).value;
+        const [centuryMin, centuryMax, yearMin, yearMax] = ["centuryInputMin", "centuryInputMax", "yearInputMin", "yearInputMax"].map(value);
+        const counts = new Map();
+        for (const d of rows) {
+            if (d.century >= centuryMin && d.century <= centuryMax && d.year >= yearMin && d.year <= yearMax) {
+                counts.set(d.year, (counts.get(d.year) || 0) + d.count);
+            }
+        }
+        // (the selection has changed in the meantime: removeAllGraphs has hidden the card)
+        if (tableSelection && tableSelection.type === type && String(tableSelection.id) === String(id)) {
+            drawTimeline(d3.select("#timeline"), type === "sura" ? `sura ${id} ${SURA_NAMES[id - 1]}` : `verse ${id}`, counts);
+        }
+    }, 0);
 }
 
 /*Display a table displaying the top X ngrams*/
@@ -1990,6 +2289,62 @@ var locationAya = "";    // the verse (number in the sura) that is selected: a n
    kind: "sura" (the graph of suras: a sura dropdown), "aya" (the verses of a sura: a verse dropdown) or
    "verses" (the graph of all verses: both).
    sura: the sura of the graph of kind "aya" */
+var graphHelpOpen = false;   // the explanation of the graphs is shown
+
+/* The explanation of a graph in plain words, for the current settings (bars or heat map, compare, numbers, locations, search).
+   kind: "sura" (the graph of suras), "aya" (the verses of the selected sura) or "verses" (all verses) */
+function graphHelpHtml(kind) {
+    const heat = document.getElementById("heatPlotBtn").checked;
+    const byGenre = compareGenre();
+    const byCentury = document.getElementById("compareCentury").checked;
+    const unit = kind === "sura" ? "sura" : "verse";
+    const mark = heat ? "column" : "bar";
+    const items = [];
+    items.push(`<li><b>What it shows:</b> ${kind === "aya" ? "each " + mark + " is a verse of the selected sura" :
+        kind === "verses" ? "each " + mark + " is a verse, in the order of the Qurʾān (sura 1 on the left)" : "each " + mark + " is a sura, in the order of the Qurʾān"}. ` +
+        `${heat ? "The colour" : "The height"} is the number of <i>citations</i>: the number of times that words of this ${unit} are quoted word for word in the texts of the corpus. ` +
+        `${unit === "verse" ? "A quotation that runs over several verses counts for each of them. " : ""}` +
+        `A very short quotation (a few words) also counts, so some well-known phrases are cited very often.</li>`);
+    if (heat) {
+        items.push(`<li><b>Heat map:</b> the darker the colour, the more citations. ` +
+            `${byGenre ? "Each row is a genre of text." : byCentury ? "Each row is a century (AH) of the texts that cite." : "There is one row: all texts together (tick \"century\" or \"genre\" under Compare by, to split it)."} ` +
+            `The colour scale is not linear (a few ${unit}s are cited far more than the others, and this keeps the differences between the other ones visible): the legend above the graph shows the lightest and the darkest value.</li>`);
+    } else if (byGenre || byCentury) {
+        items.push(`<li><b>Panels:</b> there is a panel for each ${byGenre ? "genre" : "century (AH)"} of the texts that cite; all panels have the same scale, so that you can compare them.</li>`);
+    }
+    if (perMillionWords() && comparingGroups()) {
+        items.push(`<li><b>Adjusted for subcorpus size:</b> there are more texts in some ${byGenre ? "genres" : "centuries"} than in others, so the numbers are divided by the number of words of all the texts of that ${byGenre ? "genre" : "century"} (and shown per million words). A number that would be below 1 is shown as 1.</li>`);
+    }
+    if (document.getElementById("relativeBtn").checked) {
+        items.push(`<li><b>Relative numbers:</b> the citations are divided by the number of words of the ${unit}, so that long ${unit}s do not look more cited only because they are longer.</li>`);
+    }
+    items.push(`<li><b>Repeated phrases:</b> some phrases occur in several places in the Qurʾān (for example the basmala). ` +
+        `${document.getElementById("allLocationsBtn").checked ? "Here a citation of such a phrase is counted at every place where it occurs." : "Here a citation of such a phrase is counted only at the first place where it occurs in the Qurʾān."} ` +
+        `(You can change this with "Count citations at" in the filters and settings.)</li>`);
+    if (search) {
+        items.push(`<li><b>Search:</b> only the quotations that contain the search term are counted.</li>`);
+    }
+    items.push(`<li><b>Filters:</b> the graph follows the filters (genre, century, year, ...) in "Filters and Settings", except the length of the quotation.</li>`);
+    items.push(`<li><b>Using the graph:</b> move the mouse over a ${mark} to see its ${unit} number; click on it to select it. ` +
+        `${kind === "sura" ? "A click shows the verses of the sura in a graph below/besides it, a timeline and list of its citations across the corpus." :
+        "A click shows the verse, a heat map of its words (the darker, the more quotations contain the word), and a timeline and list of its citations across the corpus."} ` +
+        `You can also use the drop-down lists, or the keyboard: left and right arrow to move along the ${mark}s sequentially, up and down arrow to go to ${mark} with the next higher or lower number of citations, and Enter to select it. ` +
+        `A second click on the selected ${mark} deselects it.</li>`);
+    return `<p><b>How to read this graph</b></p><ul>${items.join("")}</ul>`;
+}
+
+/* Show or hide the explanation in the graphs (the controls of each graph have it) */
+function refreshGraphHelp() {
+    d3.selectAll(".graph-controls").each(function() {
+        const box = d3.select(this);
+        box.select(".graph-help").remove();
+        box.select(".info-icon").attr("aria-expanded", graphHelpOpen);
+        if (graphHelpOpen) {
+            box.append("div").attr("class", "graph-help").attr("dir", "ltr").html(graphHelpHtml(box.attr("data-kind")));
+        }
+    });
+}
+
 function addLocationControls(container, kind, sura) {
     const box = d3.select(container).insert("div", ":first-child")
         .attr("class", "graph-controls").attr("data-kind", kind).attr("data-sura", sura || "");
@@ -2017,7 +2372,13 @@ function addLocationControls(container, kind, sura) {
             });
         step("ayaNext", "&gt;", "Next verse", () => goToVerse(neighbourVerse(box, +1)));
     }
+    box.append("button").attr("type", "button").attr("class", "info-icon").attr("title", "How to read this graph")
+        .attr("aria-label", "How to read this graph").text("i")
+        .on("click", () => { graphHelpOpen = !graphHelpOpen; refreshGraphHelp(); });
     refreshLocationControls(box);
+    if (graphHelpOpen) {
+        refreshGraphHelp();
+    }
 }
 
 /* The sura of the verses of the controls of a graph: the sura of the graph of verses of a sura, or the selected sura */
@@ -2617,7 +2978,7 @@ function showTextsOfQuotation(suraAya, rows, q, div) {
         const filters = describeActiveFilters();
         const ocrWarning = textUri => uncorrectedOcr.has(withoutExtension(textUri))
             ? ` <span class="ocr-warning" role="img" title="${OCR_WARNING}" aria-label="${OCR_WARNING}">&#9888;&#xFE0E;</span>` : "";
-        let html = `<p>Cited ${q.count} ${q.count === 1 ? "time" : "times"} in ${texts.length} ${texts.length === 1 ? "text" : "texts"}` +
+        let html = `<div class="quotation-timeline"></div><p>Cited ${q.count} ${q.count === 1 ? "time" : "times"} in ${texts.length} ${texts.length === 1 ? "text" : "texts"}` +
                    `${filters ? ` (filters: ${filters})` : ""}:</p>`;
         html += '<table class="stack" dir="ltr"><tr><th>year (AH)</th><th>text</th><th>genre</th><th>citations</th></tr>';
         texts.forEach(t => {
@@ -2626,6 +2987,10 @@ function showTextsOfQuotation(suraAya, rows, q, div) {
         });
         html += "</table>";
         div.html(html);
+        // (the citations of the quotation over time)
+        const perYear = new Map();
+        texts.forEach(t => perYear.set(+t.year, (perYear.get(+t.year) || 0) + t.count));
+        drawTimeline(div.select(".quotation-timeline"), "this quotation", perYear);
         // (a click or tap on the warning shows its text, like the tooltip)
         div.selectAll(".ocr-warning").on("click", function(event) {
             event.stopPropagation();
